@@ -1,19 +1,10 @@
-node_modules
-.svelte-kit
-build
-static/build-id.json
-.env
-.env.local
+node_modules/
+dist/
+target/
+style/tailwind.css
+static/fonts/
 .DS_Store
+.env
+.env.*
+!.env.example
 *.log
-dist
-# Cursor IDE local state (keep shared rules under .cursor/rules/)
-.cursor/*
-!.cursor/rules/
-!.cursor/rules/**
-.serena
-.agents
-skills-lock.json
-
-# Supabase CLI local cache (link state, temp during db pull/push)
-supabase/.temp

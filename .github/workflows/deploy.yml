@@ -21,33 +21,42 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
         with:
-          version: 9
+          targets: wasm32-unknown-unknown
 
-      - name: Setup Node
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install Trunk
+        uses: taiki-e/install-action@trunk
+
+      - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
-          cache: pnpm
+          node-version: 22
+          cache: npm
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      - name: Install CSS toolchain
+        run: npm ci --no-audit --no-fund
 
-      - name: Build
+      - name: Run Rust tests
+        run: cargo test
+
+      - name: Build Rust/WASM PWA
         env:
           BASE_PATH: /habit-tracker
           PUBLIC_APP_BUILD_ID: ${{ github.sha }}
           PUBLIC_SUPABASE_URL: ${{ secrets.PUBLIC_SUPABASE_URL }}
           PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.PUBLIC_SUPABASE_ANON_KEY }}
           PUBLIC_VAPID_PUBLIC_KEY: ${{ secrets.PUBLIC_VAPID_PUBLIC_KEY }}
-        run: pnpm build
+        run: trunk build --release --public-url /habit-tracker/
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: build
+          path: dist
 
   deploy:
     needs: build
