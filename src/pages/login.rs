@@ -2,8 +2,8 @@ use leptos::prelude::*;
 use leptos_router::hooks::use_navigate;
 use wasm_bindgen_futures::spawn_local;
 
-use crate::components::icons::{IconEye, IconEyeOff, IconLock, IconMail, IconSparkles};
-use crate::components::page_header::PageHeader;
+use crate::components::icons::{IconEye, IconEyeOff, IconLock, IconMail};
+use crate::config::app_path;
 use crate::state::AppState;
 
 #[component]
@@ -39,7 +39,7 @@ pub fn LoginPage() -> impl IntoView {
             match res {
                 Ok(()) => {
                     state.toast_ok("Добро пожаловать");
-                    nav("/", Default::default());
+                    nav(&app_path("/"), Default::default());
                 }
                 Err(err) => state.toast_err(err),
             }
@@ -47,27 +47,21 @@ pub fn LoginPage() -> impl IntoView {
     };
 
     view! {
-        <div class="mx-auto flex min-h-dvh w-full max-w-md flex-col items-center justify-center px-6">
-            <div class="hairline w-full rounded-3xl bg-(--color-bg-soft) p-6 shadow-xl">
+        <div class="page-enter mx-auto flex min-h-dvh w-full max-w-md flex-col items-center justify-center px-5">
+            <div class="card-surface w-full p-6">
                 <div class="mb-6 flex items-center gap-3">
-                    <div class="grid size-12 shrink-0 place-items-center rounded-2xl bg-(--color-accent-soft) text-(--color-accent)">
-                        <IconSparkles size=22 />
-                    </div>
-                    <div class="min-w-0 flex-1">
-                        <PageHeader
-                            sticky=false
-                            kicker=Signal::derive(|| "Вход".to_string())
-                            title=Signal::derive(|| "Habit".to_string())
-                            subtitle=Signal::derive(|| "Email и пароль".to_string())
-                        />
+                    <span class="size-3 shrink-0 rounded-full bg-(--color-accent)"></span>
+                    <div>
+                        <p class="page-kicker">"Вход"</p>
+                        <h1 class="page-title">"Habit"</h1>
                     </div>
                 </div>
 
                 <form on:submit=on_submit class="flex flex-col gap-3">
                     <label class="flex flex-col gap-1.5">
-                        <span class="text-xs font-bold uppercase tracking-wide text-(--color-fg-mute)">"Email"</span>
-                        <div class="flex items-center gap-2 rounded-2xl border border-(--color-border) bg-(--color-bg-mute) px-3 py-2.5 focus-within:border-(--color-accent)">
-                            <IconMail size=18 class="text-(--color-fg-mute)" />
+                        <span class="text-[11px] font-semibold uppercase tracking-[0.08em] text-(--color-fg-mute)">"Email"</span>
+                        <div class="hairline flex items-center gap-2 rounded-xl bg-(--color-bg-mute) px-3 py-2.5 focus-within:border-(--color-fg-soft)">
+                            <IconMail size=17 class="text-(--color-fg-mute)" />
                             <input
                                 type="email"
                                 required
@@ -81,9 +75,9 @@ pub fn LoginPage() -> impl IntoView {
                     </label>
 
                     <label class="flex flex-col gap-1.5">
-                        <span class="text-xs font-bold uppercase tracking-wide text-(--color-fg-mute)">"Пароль"</span>
-                        <div class="flex items-center gap-2 rounded-2xl border border-(--color-border) bg-(--color-bg-mute) px-3 py-2.5 focus-within:border-(--color-accent)">
-                            <IconLock size=18 class="text-(--color-fg-mute)" />
+                        <span class="text-[11px] font-semibold uppercase tracking-[0.08em] text-(--color-fg-mute)">"Пароль"</span>
+                        <div class="hairline flex items-center gap-2 rounded-xl bg-(--color-bg-mute) px-3 py-2.5 focus-within:border-(--color-fg-soft)">
+                            <IconLock size=17 class="text-(--color-fg-mute)" />
                             <input
                                 type=move || if show_password.get() { "text" } else { "password" }
                                 required
@@ -97,7 +91,7 @@ pub fn LoginPage() -> impl IntoView {
                             <button
                                 type="button"
                                 on:click=move |_| show_password.update(|v| *v = !*v)
-                                class="-mr-1 grid size-8 place-items-center rounded-lg text-(--color-fg-mute) hover:bg-(--color-bg-soft) hover:text-(--color-fg)"
+                                class="pressable-sm -mr-1 grid size-8 place-items-center rounded-lg text-(--color-fg-mute) hover:text-(--color-fg)"
                                 aria-label="Показать пароль"
                             >
                                 {move || if show_password.get() {
@@ -112,7 +106,7 @@ pub fn LoginPage() -> impl IntoView {
                     <button
                         type="submit"
                         disabled=move || sending.get()
-                        class="tap-target inline-flex items-center justify-center gap-2 rounded-2xl bg-(--color-accent) px-4 py-3 text-sm font-bold text-white transition active:scale-[0.99] disabled:opacity-60"
+                        class="pressable tap-target mt-1 inline-flex items-center justify-center rounded-xl bg-(--color-accent) px-4 py-3 text-sm font-bold text-(--color-accent-ink) disabled:opacity-50"
                     >
                         {move || if sending.get() { "Входим…" } else { "Войти" }}
                     </button>

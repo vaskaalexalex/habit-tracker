@@ -5,6 +5,7 @@ use wasm_bindgen_futures::spawn_local;
 
 use crate::components::heatmap::JournalHeatmap;
 use crate::components::page_header::PageHeader;
+use crate::config::app_path;
 use crate::dates::{day_head_kicker, format_ru_day_month, is_iso_date};
 use crate::state::AppState;
 
@@ -92,32 +93,36 @@ pub fn JournalPage() -> impl IntoView {
         let nav = navigate.clone();
         Callback::new(move |iso: String| {
             let today = state.today.get_untracked();
+            let base = app_path("/journal");
             let href = if iso == today {
-                "/journal".to_string()
+                base
             } else {
-                format!("/journal?date={}", iso)
+                format!("{}?date={}", base, iso)
             };
             nav(&href, Default::default());
         })
     };
 
+    let nav_back = navigate.clone();
+
     view! {
-        <div class="page-shell">
+        <div class="page-shell page-enter">
             <PageHeader
                 kicker=Signal::derive(move || day_head_kicker(&view_date.get(), &state.today.get()))
                 title=Signal::derive(|| "Дневник".to_string())
                 subtitle=Signal::derive(move || format_ru_day_month(&view_date.get()))
+                on_back=Callback::new(move |_| nav_back(&app_path("/"), Default::default()))
             />
 
-            <div class="hairline flex flex-col gap-3 rounded-3xl bg-(--color-bg-soft) p-4">
+            <div class="card-surface flex flex-col gap-3 p-4">
                 <div class="flex items-center justify-between text-xs text-(--color-fg-mute)">
-                    <span>{move || format!("Запись • {}", view_date.get())}</span>
+                    <span class="font-mono">{move || view_date.get()}</span>
                     <span>{move || save_status.get()}</span>
                 </div>
                 <textarea
                     rows="6"
                     placeholder="Что произошло сегодня? Чем горжусь, что хочу повторить, что улучшить…"
-                    class="w-full resize-y rounded-2xl bg-(--color-bg-mute) p-3 text-base leading-relaxed outline-none placeholder:text-(--color-fg-mute)"
+                    class="hairline w-full resize-y rounded-2xl bg-(--color-bg-mute) p-3 text-base leading-relaxed outline-none placeholder:text-(--color-fg-mute)"
                     prop:value=move || content.get()
                     on:input=move |ev| {
                         content.set(event_target_value(&ev));
@@ -128,8 +133,8 @@ pub fn JournalPage() -> impl IntoView {
                 <div class="flex flex-col gap-2">
                     <div class="flex items-baseline justify-between">
                         <span class="text-xs text-(--color-fg-mute)">"Оценка дня"</span>
-                        <span class="font-semibold tabular-nums">
-                            <span class=move || format!("text-base text-(--color-fg) {}", if !mood_touched.get() { "opacity-45" } else { "" })>
+                        <span class="font-mono font-bold tabular-nums">
+                            <span class=move || format!("text-lg {}", if mood_touched.get() { "text-(--color-accent-text)" } else { "text-(--color-fg-mute)" })>
                                 {move || mood_val.get()}
                             </span>
                             <span class="text-xs text-(--color-fg-mute)">" / 10"</span>
@@ -152,7 +157,7 @@ pub fn JournalPage() -> impl IntoView {
                         class=move || format!("mood-slider {}", if !mood_touched.get() { "idle" } else { "" })
                         aria-label="Оценка дня от 0 до 10"
                     />
-                    <div class="flex justify-between px-0.5 text-[10px] tabular-nums text-(--color-fg-mute)">
+                    <div class="flex justify-between px-0.5 font-mono text-[10px] tabular-nums text-(--color-fg-mute)">
                         <span>"0"</span>
                         <span>"5"</span>
                         <span>"10"</span>

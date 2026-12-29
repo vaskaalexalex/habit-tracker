@@ -8,8 +8,8 @@ use crate::config::{
 };
 use crate::dates::now_iso_utc;
 use crate::models::{
-    AuthSession, AuthUser, CardioWorkout, Exercise, HabitCompletion, JournalEntry, Subtask,
-    SyncOp, SyncTable, SyncTask, Task, TaskList, UserProfile, WorkoutSet,
+    AuthSession, AuthUser, CardioWorkout, DailySteps, Exercise, HabitCompletion, JournalEntry,
+    StepSyncConfig, Subtask, SyncOp, SyncTable, SyncTask, Task, TaskList, UserProfile, WorkoutSet,
 };
 
 const JWT_SKEW_MS: f64 = 120_000.0;
@@ -306,6 +306,7 @@ pub async fn run_sync_task(task: &SyncTask) -> Result<(), String> {
         SyncOp::Upsert => {
             let conflict = match task.table {
                 SyncTable::HabitCompletions => Some("user_id,habit_type,date"),
+                SyncTable::DailySteps => Some("user_id,date"),
                 SyncTable::JournalEntries => Some("user_id,date"),
                 _ => None,
             };
@@ -343,6 +344,52 @@ pub async fn fetch_habit_completions_range(
         user_id, from, to
     );
     get_json(&q).await
+}
+
+pub async fn fetch_daily_steps_range(
+    user_id: &str,
+    from: &str,
+    to: &str,
+) -> Result<Vec<DailySteps>, String> {
+    let q = format!(
+        "daily_steps?select=*&user_id=eq.{}&date=gte.{}&date=lte.{}&order=date.desc",
+        user_id, from, to
+    );
+    get_json(&q).await
+}
+
+pub async fn fetch_or_create_step_sync(timezone: &str) -> Result<StepSyncConfig, String> {
+    let _ = ensure_fresh_session().await;
+    let body = json!({ "p_timezone": timezone });
+    let resp = Request::post(&rest_url("rpc/get_or_create_step_sync"))
+        .header("apikey", supabase_anon_key())
+        .header("Authorization", &format!("Bearer {}", auth_bearer()))
+        .header("Content-Type", "application/json")
+        .header("Accept", "application/json")
+        .body(body.to_string())
+        .map_err(|e| e.to_string())?
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    let status = resp.status();
+    let text = resp.text().await.map_err(|e| e.to_string())?;
+    if !(200..300).contains(&status) {
+        return Err(format!("HTTP {}: {}", status, text));
+    }
+    serde_json::from_str(&text).map_err(|e| e.to_string())
+}
+
+pub async fn update_step_sync_target(user_id: &str, daily_target: u32) -> Result<(), String> {
+    let payload = json!({
+        "user_id": user_id,
+        "daily_target": daily_target,
+        "updated_at": now_iso_utc(),
+    });
+    post_upsert("user_step_sync", &payload, Some("user_id")).await
+}
+
+pub fn step_sync_webhook_url(token: &str) -> String {
+    format!("{}?token={}", functions_url("sync-steps"), token)
 }
 
 pub async fn fetch_exercises() -> Result<Vec<Exercise>, String> {

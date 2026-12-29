@@ -1,19 +1,22 @@
+use gloo_timers::future::TimeoutFuture;
 use leptos::prelude::*;
-use leptos_router::components::A;
 use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use uuid::Uuid;
+use wasm_bindgen_futures::spawn_local;
 
 use crate::components::heatmap::StrengthHeatmap;
-use crate::components::icons::{IconChevronDown, IconListChecks, IconPlus, IconSave, IconTrash, IconX};
+use crate::components::icons::{
+    IconChevronDown, IconMinus, IconPlus, IconSave, IconTimer, IconTrash, IconX,
+};
 use crate::components::page_header::PageHeader;
 use crate::config::{app_path, STRENGTH_DRAFT_KEY};
 use crate::dates::{day_head_kicker, format_ru_day_month, format_ru_full, is_iso_date};
 use crate::models::{Exercise, MuscleGroup};
 use crate::state::AppState;
 use crate::strength_rows::{
-    build_rows_from_sets, normalize_muscle, summary_from_session_sets, StrengthRow,
+    build_rows_from_sets, epley_1rm, normalize_muscle, summary_from_session_sets, StrengthRow,
 };
 use crate::supabase::local_storage;
 
@@ -112,6 +115,10 @@ fn format_weight(w: f64) -> String {
     }
 }
 
+fn fmt_timer(sec: u32) -> String {
+    format!("{:02}:{:02}", sec / 60, sec % 60)
+}
+
 #[component]
 pub fn StrengthPage() -> impl IntoView {
     let state = expect_context::<AppState>();
@@ -137,6 +144,48 @@ pub fn StrengthPage() -> impl IntoView {
     let rows = RwSignal::new(make_template());
     let add_group = RwSignal::new(MuscleGroup::Core);
     let last_hydrate_key = RwSignal::new(String::new());
+    let history_open = RwSignal::new(false);
+
+    let rest_left = RwSignal::new(90u32);
+    let rest_running = RwSignal::new(false);
+    let rest_gen = RwSignal::new(0u64);
+
+    let toggle_rest = move |_| {
+        if rest_running.get_untracked() {
+            rest_running.set(false);
+            rest_gen.update(|g| *g += 1);
+            return;
+        }
+        if rest_left.get_untracked() == 0 {
+            rest_left.set(90);
+        }
+        rest_running.set(true);
+        let my_gen = rest_gen.get_untracked() + 1;
+        rest_gen.set(my_gen);
+        spawn_local(async move {
+            loop {
+                TimeoutFuture::new(1000).await;
+                if rest_gen.get_untracked() != my_gen || !rest_running.get_untracked() {
+                    break;
+                }
+                let cur = rest_left.get_untracked();
+                if cur <= 1 {
+                    rest_left.set(90);
+                    rest_running.set(false);
+                    state.toast_ok("Отдых закончен — следующий подход");
+                    break;
+                } else {
+                    rest_left.set(cur - 1);
+                }
+            }
+        });
+    };
+
+    let reset_rest = move |_| {
+        rest_running.set(false);
+        rest_gen.update(|g| *g += 1);
+        rest_left.set(90);
+    };
 
     Effect::new(move |_| {
         if !state.data_loaded.get() {
@@ -217,7 +266,7 @@ pub fn StrengthPage() -> impl IntoView {
                 })
                 .collect();
             if valid.is_empty() {
-                state.toast_err("Заполни хотя бы одну строку");
+                state.toast_err("Заполни хотя бы одно упражнение");
                 return;
             }
             let d = view_date.get_untracked();
@@ -232,9 +281,9 @@ pub fn StrengthPage() -> impl IntoView {
                 if count == 1 { "ие" } else { "ий" }
             ));
             let href = if d == today {
-                "/".to_string()
+                app_path("/")
             } else {
-                format!("/?date={}", d)
+                format!("{}?date={}", app_path("/"), d)
             };
             nav(&href, Default::default());
         }
@@ -266,15 +315,15 @@ pub fn StrengthPage() -> impl IntoView {
         Callback::new(move |iso: String| {
             let today = state.today.get_untracked();
             let href = if iso == today {
-                "/sport/strength".to_string()
+                app_path("/sport/strength")
             } else {
-                format!("/sport/strength?date={}", iso)
+                format!("{}?date={}", app_path("/sport/strength"), iso)
             };
             nav(&href, Default::default());
         })
     };
 
-    let last_weight_for = move |ex_id: &str, before_date: &str| -> Option<f64> {
+    let last_session_for = move |ex_id: &str, before_date: &str| -> Option<(f64, u32)> {
         let sets = state.workout_sets.get_untracked();
         let relevant: Vec<_> = sets
             .into_iter()
@@ -285,61 +334,39 @@ pub fn StrengthPage() -> impl IntoView {
             .into_iter()
             .filter(|s| s.date == max_date)
             .collect();
-        summary_from_session_sets(&day_sets).map(|(w, _)| w)
+        summary_from_session_sets(&day_sets)
     };
 
+    let nav_back = navigate.clone();
+
     view! {
-        <div class="page-shell">
+        <div class="page-shell page-enter pb-36">
             <PageHeader
                 kicker=Signal::derive(move || day_head_kicker(&view_date.get(), &state.today.get()))
                 title=Signal::derive(|| "Силовая".to_string())
                 subtitle=Signal::derive(move || format_ru_full(&view_date.get()))
+                on_back=Callback::new(move |_| {
+                    let d = view_date.get_untracked();
+                    let today = state.today.get_untracked();
+                    let href = if d == today {
+                        app_path("/")
+                    } else {
+                        format!("{}?date={}", app_path("/"), d)
+                    };
+                    nav_back(&href, Default::default());
+                })
             >
-                {move || if has_changes.get() {
-                    let save = save_all.clone();
-                    view! {
-                        <button
-                            type="button"
-                            on:click=save
-                            disabled=move || filled_count.get() == 0
-                            class="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-2xl bg-(--color-accent) px-3 text-sm font-bold text-white transition active:scale-[0.97] disabled:opacity-50"
-                        >
-                            <IconSave size=16 />
-                            <span>{move || {
-                                let n = filled_count.get();
-                                if n > 0 { format!("Сохранить · {}", n) } else { "Сохранить".to_string() }
-                            }}</span>
-                        </button>
-                    }.into_any()
-                } else if has_saved_workout.get() {
-                    view! {
-                        <button
-                            type="button"
-                            on:click=delete_workout
-                            class="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-2xl bg-(--color-danger) px-3 text-sm font-bold text-white transition active:scale-[0.97]"
-                        >
-                            <IconTrash size=16 />
-                            <span>"Удалить"</span>
-                        </button>
-                    }.into_any()
-                } else {
-                    ().into_any()
-                }}
+                <span class="font-mono text-xs font-semibold text-(--color-fg-mute) tabular-nums">
+                    {move || format!("{} упр.", filled_count.get())}
+                </span>
             </PageHeader>
 
-            <section class="hairline flex flex-col gap-3 rounded-3xl bg-(--color-bg-soft) p-3">
-                <div class="grid grid-cols-[minmax(0,1fr)_72px_64px_32px_32px] items-center gap-2 px-1 text-[10px] font-medium uppercase tracking-wide text-(--color-fg-mute)">
-                    <span>"Упражнение"</span>
-                    <span class="text-center">"Вес, кг"</span>
-                    <span class="text-center">"Подх."</span>
-                    <span class="sr-only">"Очистить"</span>
-                    <span class="sr-only">"Удалить"</span>
-                </div>
-
+            <section class="flex flex-col gap-4">
                 {move || {
                     let all_rows = rows.get();
                     let all_exercises = state.exercises.get();
                     let total_rows = all_rows.len();
+                    let d_cur = view_date.get();
                     let groups: Vec<MuscleGroup> = MuscleGroup::ORDER
                         .into_iter()
                         .filter(|g| all_rows.iter().any(|r| r.group == *g))
@@ -353,11 +380,12 @@ pub fn StrengthPage() -> impl IntoView {
                             .collect();
                         let ex_ref = all_exercises.clone();
                         let all_rows_ref = all_rows.clone();
+                        let d_group = d_cur.clone();
 
                         view! {
-                            <div class="flex flex-col gap-1.5">
+                            <div class="flex flex-col gap-2">
                                 <div class="flex items-center gap-2 px-1">
-                                    <span class="inline-flex items-center rounded-full bg-(--color-bg-mute) px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-(--color-fg)">
+                                    <span class="text-[11px] font-bold uppercase tracking-[0.1em] text-(--color-fg-mute)">
                                         {group.label()}
                                     </span>
                                     <span class="h-px flex-1 bg-(--color-border)"></span>
@@ -387,109 +415,211 @@ pub fn StrengthPage() -> impl IntoView {
                                         }
                                     }
 
+                                    let prev_info = row
+                                        .exercise_id
+                                        .as_deref()
+                                        .and_then(|id| last_session_for(id, &d_group));
+                                    let est_1rm = if row.weight > 0.0 {
+                                        (epley_1rm(row.weight, 10) * 10.0).round() / 10.0
+                                    } else {
+                                        0.0
+                                    };
+
                                     let row_id_ex = row.id.clone();
                                     let row_id_w = row.id.clone();
+                                    let row_id_w_dec = row.id.clone();
+                                    let row_id_w_inc = row.id.clone();
                                     let row_id_s = row.id.clone();
+                                    let row_id_s_dec = row.id.clone();
+                                    let row_id_s_inc = row.id.clone();
                                     let row_id_clr = row.id.clone();
                                     let row_id_del = row.id.clone();
                                     let has_ex = row.exercise_id.is_some();
+                                    let is_filled = has_ex && row.weight > 0.0 && row.sets > 0;
                                     let can_clear = has_ex || row.weight > 0.0 || row.sets > 0;
 
                                     view! {
-                                        <div class="grid grid-cols-[minmax(0,1fr)_72px_64px_32px_32px] items-center gap-2">
-                                            <div class="relative min-w-0">
-                                                <select
-                                                    prop:value=row.exercise_id.clone().unwrap_or_default()
-                                                    on:change=move |ev| {
-                                                        let val = event_target_value(&ev);
-                                                        let d = view_date.get_untracked();
-                                                        let prev_w = if val.is_empty() { None } else { last_weight_for(&val, &d) };
-                                                        rows.update(|list| {
-                                                            if let Some(r) = list.iter_mut().find(|x| x.id == row_id_ex) {
-                                                                if val.is_empty() {
-                                                                    r.exercise_id = None;
-                                                                    r.weight = 0.0;
-                                                                    r.sets = 0;
-                                                                } else {
-                                                                    r.exercise_id = Some(val.clone());
-                                                                    if let Some(w) = prev_w {
-                                                                        r.weight = w;
-                                                                    } else {
+                                        <div class=format!(
+                                            "card-surface flex flex-col gap-2.5 p-3 transition-colors {}",
+                                            if is_filled { "border-(--color-border-strong)" } else { "" }
+                                        )>
+                                            <div class="flex items-center gap-2">
+                                                <div class="relative min-w-0 flex-1">
+                                                    <select
+                                                        prop:value=row.exercise_id.clone().unwrap_or_default()
+                                                        on:change=move |ev| {
+                                                            let val = event_target_value(&ev);
+                                                            let d = view_date.get_untracked();
+                                                            let prev = if val.is_empty() { None } else { last_session_for(&val, &d) };
+                                                            rows.update(|list| {
+                                                                if let Some(r) = list.iter_mut().find(|x| x.id == row_id_ex) {
+                                                                    if val.is_empty() {
+                                                                        r.exercise_id = None;
                                                                         r.weight = 0.0;
+                                                                        r.sets = 0;
+                                                                    } else {
+                                                                        r.exercise_id = Some(val.clone());
+                                                                        if let Some((w, s)) = prev {
+                                                                            r.weight = w;
+                                                                            if r.sets == 0 {
+                                                                                r.sets = s;
+                                                                            }
+                                                                        } else {
+                                                                            r.weight = 0.0;
+                                                                        }
                                                                     }
                                                                 }
+                                                            });
+                                                        }
+                                                        class="native-select-compact truncate font-medium"
+                                                    >
+                                                        <option value="" disabled>"Выбери упражнение"</option>
+                                                        {opts.into_iter().map(|ex| view! {
+                                                            <option value=ex.id>{ex.name}</option>
+                                                        }).collect_view()}
+                                                    </select>
+                                                    <IconChevronDown size=14 class="select-chevron-compact" />
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    disabled=!can_clear
+                                                    on:click=move |_| {
+                                                        rows.update(|list| {
+                                                            if let Some(r) = list.iter_mut().find(|x| x.id == row_id_clr) {
+                                                                r.exercise_id = None;
+                                                                r.weight = 0.0;
+                                                                r.sets = 0;
                                                             }
                                                         });
                                                     }
-                                                    class="native-select-compact truncate"
+                                                    class="pressable-sm grid size-8 shrink-0 place-items-center rounded-lg text-(--color-fg-mute) hover:bg-(--color-bg-mute) disabled:opacity-25"
+                                                    aria-label="Очистить"
                                                 >
-                                                    <option value="" disabled>"Упражнение"</option>
-                                                    {opts.into_iter().map(|ex| view! {
-                                                        <option value=ex.id>{ex.name}</option>
-                                                    }).collect_view()}
-                                                </select>
-                                                <IconChevronDown size=14 class="select-chevron-compact" />
+                                                    <IconX size=14 />
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    disabled=total_rows <= 1
+                                                    on:click=move |_| {
+                                                        rows.update(|list| list.retain(|x| x.id != row_id_del));
+                                                    }
+                                                    class="pressable-sm grid size-8 shrink-0 place-items-center rounded-lg text-(--color-fg-mute) hover:text-(--color-accent-text) disabled:opacity-25"
+                                                    aria-label="Удалить строку"
+                                                >
+                                                    <IconTrash size=14 />
+                                                </button>
                                             </div>
-                                            <input
-                                                type="text"
-                                                inputmode="decimal"
-                                                placeholder="0"
-                                                disabled=!has_ex
-                                                prop:value=format_weight(row.weight)
-                                                on:change=move |ev| {
-                                                    let w = parse_weight(&event_target_value(&ev));
-                                                    rows.update(|list| {
-                                                        if let Some(r) = list.iter_mut().find(|x| x.id == row_id_w) {
-                                                            r.weight = w;
+
+                                            {(prev_info.is_some() || est_1rm > 0.0).then(|| view! {
+                                                <div class="flex items-center justify-between px-0.5 font-mono text-[11px] text-(--color-fg-mute) tabular-nums">
+                                                    <span>
+                                                        {prev_info.map(|(w, s)| format!("прошл. {} кг × {}", format_weight(w), s)).unwrap_or_default()}
+                                                    </span>
+                                                    <span>
+                                                        {if est_1rm > 0.0 { format!("1RM {} кг", format_weight(est_1rm)) } else { String::new() }}
+                                                    </span>
+                                                </div>
+                                            })}
+
+                                            <div class="flex items-center justify-between gap-2">
+                                                <div class="hairline flex items-center rounded-xl bg-(--color-bg-mute) p-0.5">
+                                                    <button
+                                                        type="button"
+                                                        disabled=!has_ex
+                                                        on:click=move |_| {
+                                                            rows.update(|list| {
+                                                                if let Some(r) = list.iter_mut().find(|x| x.id == row_id_w_dec) {
+                                                                    r.weight = (r.weight - 2.5).max(0.0);
+                                                                }
+                                                            });
                                                         }
-                                                    });
-                                                }
-                                                class="hairline rounded-xl bg-(--color-bg-mute) px-2 py-1 text-center text-base tabular-nums outline-none placeholder:text-(--color-fg-mute) disabled:opacity-45"
-                                            />
-                                            <input
-                                                type="text"
-                                                inputmode="numeric"
-                                                placeholder="0"
-                                                disabled=!has_ex
-                                                prop:value=if row.sets == 0 { String::new() } else { row.sets.to_string() }
-                                                on:change=move |ev| {
-                                                    let s = event_target_value(&ev).trim().parse::<u32>().unwrap_or(0);
-                                                    rows.update(|list| {
-                                                        if let Some(r) = list.iter_mut().find(|x| x.id == row_id_s) {
-                                                            r.sets = s;
+                                                        class="pressable-sm grid size-9 place-items-center rounded-lg text-(--color-fg) disabled:opacity-30"
+                                                        aria-label="Уменьшить вес на 2.5 кг"
+                                                    >
+                                                        <IconMinus size=14 />
+                                                    </button>
+                                                    <input
+                                                        type="text"
+                                                        inputmode="decimal"
+                                                        placeholder="кг"
+                                                        disabled=!has_ex
+                                                        prop:value=format_weight(row.weight)
+                                                        on:change=move |ev| {
+                                                            let w = parse_weight(&event_target_value(&ev));
+                                                            rows.update(|list| {
+                                                                if let Some(r) = list.iter_mut().find(|x| x.id == row_id_w) {
+                                                                    r.weight = w;
+                                                                }
+                                                            });
                                                         }
-                                                    });
-                                                }
-                                                class="hairline rounded-xl bg-(--color-bg-mute) px-2 py-1 text-center text-base tabular-nums outline-none placeholder:text-(--color-fg-mute) disabled:opacity-45"
-                                            />
-                                            <button
-                                                type="button"
-                                                disabled=!can_clear
-                                                on:click=move |_| {
-                                                    rows.update(|list| {
-                                                        if let Some(r) = list.iter_mut().find(|x| x.id == row_id_clr) {
-                                                            r.exercise_id = None;
-                                                            r.weight = 0.0;
-                                                            r.sets = 0;
+                                                        class="w-14 bg-transparent text-center font-mono text-sm font-semibold tabular-nums outline-none placeholder:text-(--color-fg-faint) disabled:opacity-40"
+                                                    />
+                                                    <button
+                                                        type="button"
+                                                        disabled=!has_ex
+                                                        on:click=move |_| {
+                                                            rows.update(|list| {
+                                                                if let Some(r) = list.iter_mut().find(|x| x.id == row_id_w_inc) {
+                                                                    r.weight += 2.5;
+                                                                }
+                                                            });
                                                         }
-                                                    });
-                                                }
-                                                class="grid size-8 place-items-center rounded-lg text-(--color-fg-mute) hover:bg-(--color-bg-mute) hover:text-(--color-fg) disabled:opacity-30"
-                                                aria-label="Очистить строку"
-                                            >
-                                                <IconX size=14 />
-                                            </button>
-                                            <button
-                                                type="button"
-                                                disabled=total_rows <= 1
-                                                on:click=move |_| {
-                                                    rows.update(|list| list.retain(|x| x.id != row_id_del));
-                                                }
-                                                class="grid size-8 place-items-center rounded-lg text-(--color-fg-mute) hover:bg-(--color-bg-mute) hover:text-rose-400 disabled:opacity-30"
-                                                aria-label="Удалить строку"
-                                            >
-                                                <IconTrash size=14 />
-                                            </button>
+                                                        class="pressable-sm grid size-9 place-items-center rounded-lg text-(--color-fg) disabled:opacity-30"
+                                                        aria-label="Увеличить вес на 2.5 кг"
+                                                    >
+                                                        <IconPlus size=14 />
+                                                    </button>
+                                                </div>
+
+                                                <div class="hairline flex items-center rounded-xl bg-(--color-bg-mute) p-0.5">
+                                                    <button
+                                                        type="button"
+                                                        disabled=!has_ex
+                                                        on:click=move |_| {
+                                                            rows.update(|list| {
+                                                                if let Some(r) = list.iter_mut().find(|x| x.id == row_id_s_dec) {
+                                                                    r.sets = r.sets.saturating_sub(1);
+                                                                }
+                                                            });
+                                                        }
+                                                        class="pressable-sm grid size-9 place-items-center rounded-lg text-(--color-fg) disabled:opacity-30"
+                                                        aria-label="Уменьшить подходы"
+                                                    >
+                                                        <IconMinus size=14 />
+                                                    </button>
+                                                    <input
+                                                        type="text"
+                                                        inputmode="numeric"
+                                                        placeholder="подх"
+                                                        disabled=!has_ex
+                                                        prop:value=if row.sets == 0 { String::new() } else { row.sets.to_string() }
+                                                        on:change=move |ev| {
+                                                            let s = event_target_value(&ev).trim().parse::<u32>().unwrap_or(0);
+                                                            rows.update(|list| {
+                                                                if let Some(r) = list.iter_mut().find(|x| x.id == row_id_s) {
+                                                                    r.sets = s;
+                                                                }
+                                                            });
+                                                        }
+                                                        class="w-12 bg-transparent text-center font-mono text-sm font-semibold tabular-nums outline-none placeholder:text-(--color-fg-faint) disabled:opacity-40"
+                                                    />
+                                                    <button
+                                                        type="button"
+                                                        disabled=!has_ex
+                                                        on:click=move |_| {
+                                                            rows.update(|list| {
+                                                                if let Some(r) = list.iter_mut().find(|x| x.id == row_id_s_inc) {
+                                                                    r.sets += 1;
+                                                                }
+                                                            });
+                                                        }
+                                                        class="pressable-sm grid size-9 place-items-center rounded-lg text-(--color-fg) disabled:opacity-30"
+                                                        aria-label="Увеличить подходы"
+                                                    >
+                                                        <IconPlus size=14 />
+                                                    </button>
+                                                </div>
+                                            </div>
                                         </div>
                                     }
                                 }).collect_view()}
@@ -498,63 +628,140 @@ pub fn StrengthPage() -> impl IntoView {
                     }).collect_view()
                 }}
 
-                <div class="flex flex-col gap-2 border-t border-(--color-border) pt-3">
-                    <div class="flex flex-wrap items-center gap-2 px-1">
-                        <label class="flex min-w-0 flex-1 items-center gap-2 text-[11px] font-medium text-(--color-fg-mute)">
-                            <span class="shrink-0">"Группа"</span>
-                            <div class="relative min-w-0 flex-1">
-                                <select
-                                    prop:value=move || add_group.get().as_str()
-                                    on:change=move |ev| {
-                                        if let Some(g) = MuscleGroup::from_str_opt(&event_target_value(&ev)) {
-                                            add_group.set(g);
-                                        }
-                                    }
-                                    class="native-select"
-                                >
-                                    {MuscleGroup::ORDER.into_iter().map(|g| view! {
-                                        <option value=g.as_str()>{g.label()}</option>
-                                    }).collect_view()}
-                                </select>
-                                <IconChevronDown size=16 class="select-chevron" />
-                            </div>
-                        </label>
+                <div class="card-surface flex items-center gap-2 p-2.5">
+                    <div class="relative min-w-0 flex-1">
+                        <select
+                            prop:value=move || add_group.get().as_str()
+                            on:change=move |ev| {
+                                if let Some(g) = MuscleGroup::from_str_opt(&event_target_value(&ev)) {
+                                    add_group.set(g);
+                                }
+                            }
+                            class="native-select-compact"
+                        >
+                            {MuscleGroup::ORDER.into_iter().map(|g| view! {
+                                <option value=g.as_str()>{g.label()}</option>
+                            }).collect_view()}
+                        </select>
+                        <IconChevronDown size=14 class="select-chevron-compact" />
+                    </div>
+                    <button
+                        type="button"
+                        on:click=move |_| {
+                            let g = add_group.get();
+                            rows.update(|list| {
+                                let pos = list.iter().rposition(|r| r.group == g).map(|i| i + 1).unwrap_or(list.len());
+                                list.insert(pos, make_row(g));
+                            });
+                        }
+                        class="pressable-sm hairline inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-(--color-bg-mute) px-3 text-xs font-semibold text-(--color-fg)"
+                    >
+                        <IconPlus size=14 />
+                        "Строка"
+                    </button>
+                </div>
+
+                <div class="flex flex-col gap-2">
+                    <button
+                        type="button"
+                        on:click=move |_| history_open.update(|v| *v = !*v)
+                        class="pressable-sm mx-auto inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold text-(--color-fg-mute) hover:text-(--color-fg)"
+                    >
+                        <span>{move || if history_open.get() { "Скрыть историю силовых" } else { "История силовых" }}</span>
+                        <span class=move || format!(
+                            "inline-block transition-transform duration-200 {}",
+                            if history_open.get() { "rotate-180" } else { "" }
+                        )>
+                            <IconChevronDown size=14 />
+                        </span>
+                    </button>
+                    <div class=move || format!(
+                        "collapse-grid {}",
+                        if history_open.get() { "collapse-grid--open" } else { "" }
+                    )>
+                        <div>
+                            <StrengthHeatmap
+                                sets=Signal::derive(move || state.workout_sets.get())
+                                exercises=Signal::derive(move || state.exercises.get())
+                                on_day_click=open_day
+                            />
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <div class="fixed inset-x-0 bottom-0 z-30 mx-auto max-w-[30rem] border-t border-(--color-border) bg-(--color-bg) px-4 pt-2.5 safe-bottom">
+            <div class="flex flex-col gap-2">
+                <div class=move || format!(
+                    "flex items-center justify-between gap-2 rounded-xl border px-3 py-2 transition-colors {}",
+                    if rest_running.get() {
+                        "border-(--color-accent) bg-(--color-accent-soft)"
+                    } else {
+                        "border-(--color-border) bg-(--color-bg-soft)"
+                    }
+                )>
+                    <div class="flex items-center gap-2">
+                        <IconTimer size=16 />
+                        <span class="font-mono text-base font-bold tabular-nums">
+                            {move || fmt_timer(rest_left.get())}
+                        </span>
+                        <span class="text-xs text-(--color-fg-mute)">"отдых"</span>
+                    </div>
+                    <div class="flex items-center gap-1.5">
                         <button
                             type="button"
-                            on:click=move |_| {
-                                let g = add_group.get();
-                                rows.update(|list| {
-                                    let pos = list.iter().rposition(|r| r.group == g).map(|i| i + 1).unwrap_or(list.len());
-                                    list.insert(pos, make_row(g));
-                                });
-                            }
-                            class="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-dashed border-(--color-border) px-3 py-2 text-xs font-semibold text-(--color-fg-mute) hover:bg-(--color-bg-mute) hover:text-(--color-fg)"
+                            on:click=reset_rest
+                            class="pressable-sm hairline rounded-lg bg-(--color-bg-mute) px-2.5 py-1 text-xs font-semibold text-(--color-fg-soft)"
                         >
-                            <IconPlus size=14 />
-                            " Добавить упражнение"
+                            "90с"
+                        </button>
+                        <button
+                            type="button"
+                            on:click=toggle_rest
+                            class=move || format!(
+                                "pressable-sm rounded-lg px-3 py-1 text-xs font-bold {}",
+                                if rest_running.get() {
+                                    "bg-(--color-fg) text-(--color-bg)"
+                                } else {
+                                    "bg-(--color-accent) text-(--color-accent-ink)"
+                                }
+                            )
+                        >
+                            {move || if rest_running.get() { "Пауза" } else { "Старт" }}
                         </button>
                     </div>
                 </div>
 
-                <p class="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 pt-1 text-[11px] text-(--color-fg-mute)">
-                    <span>"Подход = 10 повторений по умолчанию. Список из каталога — "</span>
-                    <A
-                        href=app_path("/sport/strength/exercises")
-                        attr:class="inline-flex items-center gap-1 font-medium text-(--color-accent) hover:underline"
-                    >
-                        <IconListChecks size=12 />
-                        " Каталог"
-                    </A>
-                </p>
-            </section>
-
-            <section aria-label="Активность силовых тренировок">
-                <StrengthHeatmap
-                    sets=Signal::derive(move || state.workout_sets.get())
-                    exercises=Signal::derive(move || state.exercises.get())
-                    on_day_click=open_day
-                />
-            </section>
+                {move || if has_changes.get() || !has_saved_workout.get() {
+                    let save = save_all.clone();
+                    view! {
+                        <button
+                            type="button"
+                            on:click=save
+                            disabled=move || filled_count.get() == 0
+                            class="pressable tap-target inline-flex w-full items-center justify-center gap-2 rounded-xl bg-(--color-accent) text-sm font-bold text-(--color-accent-ink) disabled:opacity-40"
+                        >
+                            <IconSave size=16 />
+                            <span>{move || {
+                                let n = filled_count.get();
+                                if n > 0 { format!("Сохранить тренировку · {} упр.", n) } else { "Заполни упражнения".to_string() }
+                            }}</span>
+                        </button>
+                    }.into_any()
+                } else {
+                    view! {
+                        <button
+                            type="button"
+                            on:click=delete_workout
+                            class="pressable tap-target inline-flex w-full items-center justify-center gap-2 rounded-xl bg-(--color-accent-soft) text-sm font-semibold text-(--color-accent-text)"
+                        >
+                            <IconTrash size=16 />
+                            <span>"Удалить тренировку"</span>
+                        </button>
+                    }.into_any()
+                }}
+            </div>
         </div>
     }
 }

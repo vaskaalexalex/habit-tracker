@@ -135,6 +135,36 @@ pub fn IconPlus(#[prop(default = 18)] size: u32) -> impl IntoView {
 }
 
 #[component]
+pub fn IconMinus(#[prop(default = 16)] size: u32) -> impl IntoView {
+    view! {
+        <SvgIcon size=size>
+            <path d="M5 12h14" />
+        </SvgIcon>
+    }
+}
+
+#[component]
+pub fn IconSettings(#[prop(default = 18)] size: u32) -> impl IntoView {
+    view! {
+        <SvgIcon size=size>
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+        </SvgIcon>
+    }
+}
+
+#[component]
+pub fn IconTimer(#[prop(default = 16)] size: u32) -> impl IntoView {
+    view! {
+        <SvgIcon size=size>
+            <line x1="10" x2="14" y1="2" y2="2" />
+            <line x1="12" x2="15" y1="14" y2="11" />
+            <circle cx="12" cy="14" r="8" />
+        </SvgIcon>
+    }
+}
+
+#[component]
 pub fn IconTrash(#[prop(default = 16)] size: u32) -> impl IntoView {
     view! {
         <SvgIcon size=size>

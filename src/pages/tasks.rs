@@ -1,8 +1,11 @@
 use leptos::prelude::*;
 use leptos_router::hooks::use_navigate;
 
-use crate::components::icons::{IconAlarmClock, IconCheck, IconChevronDown, IconPlus, IconX};
+use crate::components::icons::{
+    IconAlarmClock, IconCheck, IconChevronRight, IconPlus, IconX,
+};
 use crate::components::page_header::PageHeader;
+use crate::config::app_path;
 use crate::deadline::{deadline_label, deadline_state, DeadlineState};
 use crate::models::TaskStatus;
 use crate::state::AppState;
@@ -13,7 +16,7 @@ pub fn TasksPage() -> impl IntoView {
     let navigate = use_navigate();
 
     let selected_list = RwSignal::new("all".to_string());
-    let status_filter = RwSignal::new("all".to_string());
+    let status_filter = RwSignal::new("active".to_string());
     let new_title = RwSignal::new(String::new());
     let adding_list = RwSignal::new(false);
     let new_list_name = RwSignal::new(String::new());
@@ -35,7 +38,11 @@ pub fn TasksPage() -> impl IntoView {
             .get()
             .into_iter()
             .filter(|t| sel == "all" || t.list_id.as_deref() == Some(sel.as_str()))
-            .filter(|t| st == "all" || t.status.as_str() == st)
+            .filter(|t| match st.as_str() {
+                "active" => t.status != TaskStatus::Done,
+                "done" => t.status == TaskStatus::Done,
+                _ => true,
+            })
             .collect();
 
         items.sort_by(|a, b| {
@@ -79,56 +86,65 @@ pub fn TasksPage() -> impl IntoView {
         }
     };
 
+    let nav_back = navigate.clone();
+
     view! {
-        <div class="page-shell">
+        <div class="page-shell page-enter">
             <PageHeader
                 kicker=Signal::derive(|| "Трекер".to_string())
                 title=Signal::derive(|| "Задачи".to_string())
                 subtitle=Signal::derive(move || format!("{} активных", active_count.get()))
+                on_back=Callback::new(move |_| nav_back(&app_path("/"), Default::default()))
             />
 
-            <div class="flex items-center gap-2">
-                <div class="relative min-w-0 flex-1">
-                    <select
-                        prop:value=move || selected_list.get()
-                        on:change=move |ev| selected_list.set(event_target_value(&ev))
-                        aria-label="Список задач"
-                        class="native-select"
-                    >
-                        <option value="all">"Все задачи"</option>
-                        <For
-                            each=move || state.task_lists.get()
-                            key=|l| l.id.clone()
-                            let:l
-                        >
-                            <option value=l.id>{l.name}</option>
-                        </For>
-                    </select>
-                    <IconChevronDown size=16 class="select-chevron" />
-                </div>
-
-                <div class="relative min-w-0 flex-1">
-                    <select
-                        prop:value=move || status_filter.get()
-                        on:change=move |ev| status_filter.set(event_target_value(&ev))
-                        aria-label="Фильтр по статусу"
-                        class="native-select"
-                    >
-                        <option value="all">"Все статусы"</option>
-                        {TaskStatus::ORDER.into_iter().map(|s| view! {
-                            <option value=s.as_str()>{s.label()}</option>
-                        }).collect_view()}
-                    </select>
-                    <IconChevronDown size=16 class="select-chevron" />
-                </div>
-
+            <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                <button
+                    type="button"
+                    on:click=move |_| selected_list.set("all".to_string())
+                    class=move || format!(
+                        "pressable-sm shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors {}",
+                        if selected_list.get() == "all" {
+                            "border-(--color-accent) bg-(--color-accent) text-(--color-accent-ink)"
+                        } else {
+                            "border-(--color-border) bg-(--color-bg-soft) text-(--color-fg-soft)"
+                        }
+                    )
+                >
+                    "Все"
+                </button>
+                <For
+                    each=move || state.task_lists.get()
+                    key=|l| l.id.clone()
+                    let:l
+                >
+                    {
+                        let lid_click = l.id.clone();
+                        let lid_active = l.id.clone();
+                        view! {
+                            <button
+                                type="button"
+                                on:click=move |_| selected_list.set(lid_click.clone())
+                                class=move || format!(
+                                    "pressable-sm shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors {}",
+                                    if selected_list.get() == lid_active {
+                                        "border-(--color-accent) bg-(--color-accent) text-(--color-accent-ink)"
+                                    } else {
+                                        "border-(--color-border) bg-(--color-bg-soft) text-(--color-fg-soft)"
+                                    }
+                                )
+                            >
+                                {l.name}
+                            </button>
+                        }
+                    }
+                </For>
                 <button
                     type="button"
                     on:click=move |_| adding_list.update(|v| *v = !*v)
-                    class="tap-target hairline grid shrink-0 place-items-center rounded-xl bg-(--color-bg-mute) px-2.5 text-(--color-fg-mute) hover:text-(--color-fg)"
+                    class="pressable-sm hairline grid size-8 shrink-0 place-items-center rounded-full bg-(--color-bg-soft) text-(--color-fg-mute) hover:text-(--color-fg)"
                     aria-label="Новый список"
                 >
-                    <IconPlus size=18 />
+                    <IconPlus size=15 />
                 </button>
             </div>
 
@@ -140,12 +156,12 @@ pub fn TasksPage() -> impl IntoView {
                         maxlength="60"
                         prop:value=move || new_list_name.get()
                         on:input=move |ev| new_list_name.set(event_target_value(&ev))
-                        class="hairline min-w-0 flex-1 rounded-xl bg-(--color-bg-mute) px-3 py-2 text-sm outline-none"
+                        class="hairline min-w-0 flex-1 rounded-xl bg-(--color-bg-mute) px-3 py-2 text-base outline-none"
                     />
                     <button
                         type="submit"
                         disabled=move || new_list_name.get().trim().is_empty()
-                        class="tap-target grid place-items-center rounded-xl bg-(--color-accent) px-3 text-white disabled:opacity-40"
+                        class="pressable-sm tap-target grid place-items-center rounded-xl bg-(--color-accent) px-3 text-(--color-accent-ink) disabled:opacity-40"
                         aria-label="Сохранить список"
                     >
                         <IconCheck size=18 />
@@ -153,13 +169,28 @@ pub fn TasksPage() -> impl IntoView {
                     <button
                         type="button"
                         on:click=move |_| { adding_list.set(false); new_list_name.set(String::new()); }
-                        class="tap-target grid place-items-center rounded-xl text-(--color-fg-mute) hover:bg-(--color-bg-mute)"
+                        class="pressable-sm tap-target grid place-items-center rounded-xl text-(--color-fg-mute)"
                         aria-label="Отмена"
                     >
                         <IconX size=18 />
                     </button>
                 </form>
             })}
+
+            <div class="seg-control w-full">
+                { [("active", "Активные"), ("done", "Готовые"), ("all", "Все")].into_iter().map(|(k, lbl)| view! {
+                    <button
+                        type="button"
+                        on:click=move |_| status_filter.set(k.to_string())
+                        class=move || format!(
+                            "seg-btn flex-1 {}",
+                            if status_filter.get() == k { "seg-btn--active" } else { "" }
+                        )
+                    >
+                        {lbl}
+                    </button>
+                }).collect_view() }
+            </div>
 
             <form on:submit=on_add_task class="flex items-center gap-2">
                 <input
@@ -168,15 +199,14 @@ pub fn TasksPage() -> impl IntoView {
                     maxlength="200"
                     prop:value=move || new_title.get()
                     on:input=move |ev| new_title.set(event_target_value(&ev))
-                    class="hairline min-w-0 flex-1 rounded-xl bg-(--color-bg-mute) px-3 py-2.5 text-sm outline-none"
+                    class="hairline min-w-0 flex-1 rounded-xl bg-(--color-bg-mute) px-3 py-2.5 text-base outline-none"
                 />
                 <button
                     type="submit"
                     disabled=move || new_title.get().trim().is_empty()
-                    class="tap-target inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-(--color-accent) px-3.5 text-sm font-semibold text-white disabled:opacity-40"
+                    class="pressable-sm tap-target inline-flex shrink-0 items-center justify-center rounded-xl bg-(--color-accent) px-4 text-sm font-bold text-(--color-accent-ink) disabled:opacity-40"
                 >
-                    <IconPlus size=16 />
-                    "Добавить"
+                    <IconPlus size=18 />
                 </button>
             </form>
 
@@ -187,8 +217,9 @@ pub fn TasksPage() -> impl IntoView {
                     let nav = navigate.clone();
                     visible_tasks.get().into_iter().map(|task| {
                         let tid = task.id.clone();
-                        let tid_status = task.id.clone();
+                        let tid_chk = task.id.clone();
                         let nav_click = nav.clone();
+                        let is_done = task.status == TaskStatus::Done;
                         let subs_total = all_subs.iter().filter(|s| s.task_id == task.id).count();
                         let subs_done = all_subs.iter().filter(|s| s.task_id == task.id && s.done).count();
                         let pct = if subs_total == 0 { 0 } else { (subs_done * 100) / subs_total };
@@ -196,61 +227,61 @@ pub fn TasksPage() -> impl IntoView {
                         let due_lbl = task.due_date.as_deref().map(|d| deadline_label(d, &today));
 
                         view! {
-                            <li class="relative">
+                            <li class="card-surface flex items-center gap-3 p-3">
                                 <button
                                     type="button"
-                                    on:click=move |_| nav_click(&format!("/tasks/{}", tid), Default::default())
-                                    class="hairline absolute inset-0 w-full rounded-2xl bg-(--color-bg-soft) transition active:scale-[0.99]"
-                                ></button>
-                                <div class="pointer-events-none relative flex select-none items-start gap-3 p-3">
-                                    <span class=format!("mt-1 size-2.5 shrink-0 rounded-full {}", task.priority.dot_class())></span>
-                                    <span class="flex min-w-0 flex-1 flex-col gap-1.5">
-                                        <span class=format!(
-                                            "truncate text-sm font-medium {}",
-                                            if task.status == TaskStatus::Done { "text-(--color-fg-mute) line-through" } else { "" }
-                                        )>
-                                            {task.title.clone()}
-                                        </span>
-                                        <span class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-                                            <span class="pointer-events-auto relative inline-flex items-center">
-                                                <select
-                                                    prop:value=task.status.as_str()
-                                                    on:change=move |ev| {
-                                                        if let Some(s) = TaskStatus::from_str_opt(&event_target_value(&ev)) {
-                                                            state.update_task(&tid_status, |t| t.status = s);
-                                                        }
-                                                    }
-                                                    class=format!("cursor-pointer appearance-none rounded-full py-0.5 pl-3 pr-6 font-medium outline-none {}", task.status.chip_class())
-                                                >
-                                                    {TaskStatus::ORDER.into_iter().map(|s| view! {
-                                                        <option value=s.as_str()>{s.label()}</option>
-                                                    }).collect_view()}
-                                                </select>
-                                                <IconChevronDown size=12 class="pointer-events-none absolute right-1.5" />
-                                            </span>
+                                    on:click=move |_| {
+                                        let next = if is_done { TaskStatus::Todo } else { TaskStatus::Done };
+                                        state.update_task(&tid_chk, |t| t.status = next);
+                                    }
+                                    aria-label="Переключить статус"
+                                    class=format!(
+                                        "habit-check grid size-7 shrink-0 place-items-center rounded-lg border {}",
+                                        if is_done {
+                                            "habit-check--on border-(--color-fg) bg-(--color-fg) text-(--color-bg)"
+                                        } else {
+                                            "border-(--color-border-strong)"
+                                        }
+                                    )
+                                >
+                                    {is_done.then(|| view! { <IconCheck size=14 class="check-stroke" /> })}
+                                </button>
 
-                                            {(subs_total > 0).then(|| view! {
-                                                <span class="text-(--color-fg-mute)">{format!("{}%", pct)}</span>
-                                            })}
-
-                                            {(dl != DeadlineState::None).then(|| {
-                                                let lbl = due_lbl.clone().unwrap_or_default();
-                                                let tone = if dl == DeadlineState::Overdue { "text-rose-500" } else { "text-rose-400" };
-                                                view! {
-                                                    <span class=format!("inline-flex items-center gap-1 font-medium {}", tone)>
-                                                        <IconAlarmClock size=13 />
-                                                        {lbl}
-                                                    </span>
-                                                }
-                                            })}
-                                        </span>
-                                        {(subs_total > 0).then(|| view! {
-                                            <span class="h-1.5 w-full overflow-hidden rounded-full bg-(--color-bg-mute)">
-                                                <span class="block h-full rounded-full bg-(--color-accent)" style=format!("width:{}%", pct)></span>
+                                <button
+                                    type="button"
+                                    on:click=move |_| nav_click(&app_path(&format!("/tasks/{}", tid)), Default::default())
+                                    class="flex min-w-0 flex-1 flex-col gap-1 text-left"
+                                >
+                                    <span class=format!(
+                                        "truncate text-sm font-medium {}",
+                                        if is_done { "text-(--color-fg-mute) line-through" } else { "text-(--color-fg)" }
+                                    )>
+                                        {task.title.clone()}
+                                    </span>
+                                    <span class="flex flex-wrap items-center gap-2 text-xs text-(--color-fg-mute)">
+                                        <span class=format!("size-1.5 rounded-full {}", task.priority.dot_class())></span>
+                                        <span>{task.status.label()}</span>
+                                        {due_lbl.map(|lbl| view! {
+                                            <span class=format!(
+                                                "inline-flex items-center gap-1 font-mono {}",
+                                                if dl != DeadlineState::None { "font-semibold text-(--color-accent-text)" } else { "" }
+                                            )>
+                                                <IconAlarmClock size=12 />
+                                                {lbl}
                                             </span>
                                         })}
+                                        {(subs_total > 0).then(|| view! {
+                                            <span class="font-mono tabular-nums">{format!("{}/{}", subs_done, subs_total)}</span>
+                                        })}
                                     </span>
-                                </div>
+                                    {(subs_total > 0).then(|| view! {
+                                        <span class="mt-0.5 h-1 w-full overflow-hidden rounded-full bg-(--color-bg-elev)">
+                                            <span class="block h-full rounded-full bg-(--color-accent)" style=format!("width:{}%", pct)></span>
+                                        </span>
+                                    })}
+                                </button>
+
+                                <IconChevronRight size=16 class="shrink-0 text-(--color-fg-faint)" />
                             </li>
                         }
                     }).collect_view()

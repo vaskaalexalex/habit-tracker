@@ -5,7 +5,6 @@ pub const AUTH_STORAGE_KEY: &str = "habits-auth";
 pub const LAST_USER_STORAGE_KEY: &str = "habits-last-user-id";
 pub const PROFILE_NAME_KEY: &str = "habits-profile-name";
 pub const THEME_STORAGE_KEY: &str = "theme";
-pub const SKIN_STORAGE_KEY: &str = "skin";
 pub const STRENGTH_DRAFT_KEY: &str = "strength-session-draft";
 
 pub fn supabase_url() -> &'static str {

@@ -9,18 +9,19 @@ use wasm_bindgen_futures::JsFuture;
 use crate::config::is_supabase_configured;
 use crate::dates::{iso_today, now_iso_utc, now_ms};
 use crate::models::{
-    BackupData, BackupFile, CardioWorkout, Exercise, HabitCompletion, JournalEntry, Subtask,
-    SyncOp, SyncTable, SyncTask, Task, TaskList, WorkoutSet,
+    BackupData, BackupFile, CardioWorkout, DailySteps, Exercise, HabitCompletion, JournalEntry,
+    Subtask, SyncOp, SyncTable, SyncTask, Task, TaskList, WorkoutSet,
 };
 use crate::supabase::{is_online, run_sync_task};
 
 const DB_NAME: &str = "habit-tracker";
-const DB_VERSION: u32 = 20;
+const DB_VERSION: u32 = 21;
 const BACKUP_APP_ID: &str = "habit-tracker";
 pub const BACKUP_SCHEMA_VERSION: u32 = 1;
 
-const DATA_STORES: [&str; 8] = [
+const DATA_STORES: [&str; 9] = [
     "habit_completions",
+    "daily_steps",
     "exercises",
     "workout_sets",
     "cardio_workouts",
@@ -179,6 +180,11 @@ fn task_dedup_key(task: &SyncTask) -> String {
         let d = task.payload.get("date").and_then(Value::as_str).unwrap_or("");
         return format!("{}|{}|{}|{}", task.table.as_str(), u, h, d);
     }
+    if task.table == SyncTable::DailySteps {
+        let u = task.payload.get("user_id").and_then(Value::as_str).unwrap_or("");
+        let d = task.payload.get("date").and_then(Value::as_str).unwrap_or("");
+        return format!("{}|{}|{}", task.table.as_str(), u, d);
+    }
     let id = task.payload.get("id").and_then(Value::as_str).unwrap_or("");
     format!("{}|{}", task.table.as_str(), id)
 }
@@ -251,6 +257,7 @@ pub async fn drain_queue() -> (usize, usize) {
 pub async fn build_backup() -> Result<(String, String, usize), String> {
     let data = BackupData {
         habit_completions: get_all::<HabitCompletion>("habit_completions").await?,
+        daily_steps: get_all::<DailySteps>("daily_steps").await.unwrap_or_default(),
         exercises: get_all::<Exercise>("exercises").await?,
         workout_sets: get_all::<WorkoutSet>("workout_sets").await?,
         cardio_workouts: get_all::<CardioWorkout>("cardio_workouts").await?,
@@ -260,6 +267,7 @@ pub async fn build_backup() -> Result<(String, String, usize), String> {
         task_subtasks: get_all::<Subtask>("task_subtasks").await?,
     };
     let total = data.habit_completions.len()
+        + data.daily_steps.len()
         + data.exercises.len()
         + data.workout_sets.len()
         + data.cardio_workouts.len()
@@ -289,6 +297,7 @@ pub async fn import_backup_json(raw: &str) -> Result<usize, String> {
     }
     let d = parsed.data;
     bulk_put("habit_completions", &d.habit_completions).await?;
+    bulk_put("daily_steps", &d.daily_steps).await?;
     bulk_put("exercises", &d.exercises).await?;
     bulk_put("workout_sets", &d.workout_sets).await?;
     bulk_put("cardio_workouts", &d.cardio_workouts).await?;
@@ -300,6 +309,11 @@ pub async fn import_backup_json(raw: &str) -> Result<usize, String> {
     for row in &d.habit_completions {
         if let Ok(v) = serde_json::to_value(row) {
             let _ = enqueue_sync(SyncTable::HabitCompletions, SyncOp::Upsert, v).await;
+        }
+    }
+    for row in &d.daily_steps {
+        if let Ok(v) = serde_json::to_value(row) {
+            let _ = enqueue_sync(SyncTable::DailySteps, SyncOp::Upsert, v).await;
         }
     }
     for row in &d.journal_entries {
@@ -334,6 +348,7 @@ pub async fn import_backup_json(raw: &str) -> Result<usize, String> {
     }
 
     let total = d.habit_completions.len()
+        + d.daily_steps.len()
         + d.exercises.len()
         + d.workout_sets.len()
         + d.cardio_workouts.len()

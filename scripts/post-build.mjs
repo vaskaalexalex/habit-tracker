@@ -14,13 +14,7 @@ const referencedFonts = new Set(
   [...compiledCss.matchAll(/url\(\.?\/?files\/([^)"']+\.woff2)\)/g)].map((m) => m[1])
 );
 
-const fontPackages = [
-  '@fontsource-variable/inter',
-  '@fontsource-variable/oswald',
-  '@fontsource/press-start-2p',
-  '@fontsource/dotgothic16',
-  '@fontsource/vt323'
-];
+const fontPackages = ['@fontsource-variable/inter'];
 
 for (const pkg of fontPackages) {
   const srcDir = path.resolve('node_modules', pkg, 'files');
@@ -37,8 +31,8 @@ const manifest = {
   name: 'Habit',
   short_name: 'Habit',
   description: 'Personal habit tracker — Sport, Coding, Reading, Journal',
-  theme_color: '#22c55e',
-  background_color: '#0f172a',
+  theme_color: '#0c0c0c',
+  background_color: '#0c0c0c',
   id: startUrl,
   display: 'standalone',
   display_override: ['standalone'],

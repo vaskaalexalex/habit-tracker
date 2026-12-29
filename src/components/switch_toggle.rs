@@ -15,14 +15,22 @@ pub fn SwitchToggle(
             disabled=is_disabled
             on:click=move |_| on_flip.run(())
             class=move || format!(
-                "relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border border-(--color-border) transition-colors disabled:opacity-50 {}",
-                if pressed.get() { "bg-(--color-accent)" } else { "bg-(--color-bg-mute)" }
+                "pressable-sm relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border transition-colors disabled:opacity-50 {}",
+                if pressed.get() {
+                    "border-(--color-accent) bg-(--color-accent)"
+                } else {
+                    "border-(--color-border-strong) bg-(--color-bg-mute)"
+                }
             )
         >
             <span
                 class=move || format!(
-                    "pointer-events-none block size-5 rounded-full bg-white shadow transition-transform {}",
-                    if pressed.get() { "translate-x-6" } else { "translate-x-1" }
+                    "switch-thumb pointer-events-none block size-5 rounded-full shadow-sm {}",
+                    if pressed.get() {
+                        "translate-x-6 bg-white"
+                    } else {
+                        "translate-x-1 bg-(--color-fg-soft)"
+                    }
                 )
             ></span>
         </button>

@@ -360,7 +360,21 @@ pub fn HabitHeatmap(
         for c in completions.get() {
             by_date.entry(c.date).or_default().insert(c.habit_type);
         }
-        by_date.into_iter().map(|(k, v)| (k, v.len())).collect()
+        let max_n = HabitType::ORDER.len().max(1);
+        by_date
+            .into_iter()
+            .map(|(k, v)| {
+                let n = v.len();
+                let lvl = if n == 0 {
+                    0
+                } else if n >= max_n {
+                    4
+                } else {
+                    ((n * 4) / max_n).max(1)
+                };
+                (k, lvl)
+            })
+            .collect()
     });
 
     let tooltips = Memo::new(move |_| {
@@ -376,7 +390,7 @@ pub fn HabitHeatmap(
                     .filter(|h| set.contains(h))
                     .map(|h| h.label())
                     .collect();
-                (k, format!("{} ({}/4)", labels.join(", "), labels.len()))
+                (k, format!("{} ({}/{})", labels.join(", "), labels.len(), HabitType::ORDER.len()))
             })
             .collect()
     });

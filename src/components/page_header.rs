@@ -13,19 +13,19 @@ pub fn PageHeader(
     #[prop(optional)] children: Option<Children>,
 ) -> impl IntoView {
     let cls = if sticky {
-        "page-head flex flex-col gap-1.5"
+        "page-head flex flex-col gap-1"
     } else {
-        "flex flex-col gap-1.5"
+        "flex flex-col gap-1"
     };
     view! {
         <header class=cls>
-            <div class="flex items-start justify-between gap-3">
-                <div class="flex min-w-0 flex-1 items-start gap-2.5">
+            <div class="flex items-center justify-between gap-3">
+                <div class="flex min-w-0 flex-1 items-center gap-2.5">
                     {on_back.map(|cb| view! {
                         <button
                             type="button"
                             on:click=move |_| cb.run(())
-                            class="tap-target -ml-2 grid shrink-0 place-items-center rounded-xl text-(--color-fg-mute) hover:bg-(--color-bg-mute) hover:text-(--color-fg)"
+                            class="pressable-sm hairline grid size-10 shrink-0 place-items-center rounded-xl bg-(--color-bg-soft) text-(--color-fg)"
                             aria-label="Назад"
                         >
                             <IconChevronLeft size=20 />

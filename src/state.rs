@@ -5,25 +5,24 @@ use std::collections::HashSet;
 use uuid::Uuid;
 use wasm_bindgen_futures::spawn_local;
 
-use crate::config::{
-    is_supabase_configured, PROFILE_NAME_KEY, SKIN_STORAGE_KEY, THEME_STORAGE_KEY,
-};
+use crate::config::{is_supabase_configured, PROFILE_NAME_KEY, THEME_STORAGE_KEY};
 use crate::dates::{iso_today, last_n_months_range, now_iso_utc, shift_days};
 use crate::merge::merge_by_key;
 use crate::models::{
-    AuthUser, CardioType, CardioWorkout, Exercise, HabitCompletion, HabitType, JournalEntry,
-    Subtask, SyncOp, SyncTable, Task, TaskList, TaskPriority, TaskStatus, WorkoutSet,
+    AuthUser, CardioType, CardioWorkout, DailySteps, Exercise, HabitCompletion, HabitType,
+    JournalEntry, Subtask, SyncOp, SyncTable, Task, TaskList, TaskPriority, TaskStatus, WorkoutSet,
 };
 use crate::storage::{
     bulk_put, clear_store, delete_one, drain_queue, enqueue_sync, get_all, has_pending_sync,
     pending_sync_count, put_one, request_persistent_storage,
 };
 use crate::supabase::{
-    ensure_fresh_session, fetch_cardio, fetch_exercises, fetch_habit_completions_range,
-    fetch_journal, fetch_journal_day, fetch_subtasks, fetch_task_lists, fetch_tasks,
-    fetch_user_profile, fetch_workout_sets, is_access_token_valid, is_online, local_storage,
-    persist_last_user_id, read_last_user_id, read_persisted_session, sign_in_with_password,
-    sign_out_remote, upsert_user_profile, user_from_token,
+    ensure_fresh_session, fetch_cardio, fetch_daily_steps_range, fetch_exercises,
+    fetch_habit_completions_range, fetch_journal, fetch_journal_day, fetch_subtasks,
+    fetch_task_lists, fetch_tasks, fetch_user_profile, fetch_workout_sets, is_access_token_valid,
+    is_online, local_storage, persist_last_user_id, read_last_user_id, read_persisted_session,
+    sign_in_with_password, sign_out_remote, update_step_sync_target, upsert_user_profile,
+    user_from_token,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,9 +52,11 @@ pub struct AppState {
     pub user: RwSignal<Option<AuthUser>>,
     pub today: RwSignal<String>,
     pub theme: RwSignal<String>,
-    pub skin: RwSignal<String>,
+    pub sheet_open: RwSignal<bool>,
     pub profile_name: RwSignal<String>,
     pub habits: RwSignal<Vec<HabitCompletion>>,
+    pub daily_steps: RwSignal<Vec<DailySteps>>,
+    pub step_target: RwSignal<u32>,
     pub exercises: RwSignal<Vec<Exercise>>,
     pub workout_sets: RwSignal<Vec<WorkoutSet>>,
     pub cardio: RwSignal<Vec<CardioWorkout>>,
@@ -78,9 +79,11 @@ impl AppState {
             user: RwSignal::new(None),
             today: RwSignal::new(iso_today()),
             theme: RwSignal::new("dark".to_string()),
-            skin: RwSignal::new("classic".to_string()),
+            sheet_open: RwSignal::new(false),
             profile_name: RwSignal::new(String::new()),
             habits: RwSignal::new(Vec::new()),
+            daily_steps: RwSignal::new(Vec::new()),
+            step_target: RwSignal::new(8000),
             exercises: RwSignal::new(Vec::new()),
             workout_sets: RwSignal::new(Vec::new()),
             cardio: RwSignal::new(Vec::new()),
@@ -143,20 +146,22 @@ impl AppState {
                 .unwrap_or_else(|| "dark".to_string());
             self.theme.set(t.clone());
             apply_html_attr("data-theme", &t);
-
-            let s = ls
-                .get_item(SKIN_STORAGE_KEY)
-                .ok()
-                .flatten()
-                .filter(|v| v == "arcade" || v == "classic")
-                .unwrap_or_else(|| "classic".to_string());
-            self.skin.set(s.clone());
-            apply_html_attr("data-skin", &s);
+            apply_theme_color(&t);
 
             if let Ok(Some(name)) = ls.get_item(PROFILE_NAME_KEY) {
                 self.profile_name.set(name);
             }
         }
+    }
+
+    pub fn set_theme(&self, next: &str) {
+        let val = if next == "light" { "light" } else { "dark" };
+        self.theme.set(val.to_string());
+        if let Some(ls) = local_storage() {
+            let _ = ls.set_item(THEME_STORAGE_KEY, val);
+        }
+        apply_html_attr("data-theme", val);
+        apply_theme_color(val);
     }
 
     pub fn toggle_theme(&self) {
@@ -165,20 +170,7 @@ impl AppState {
         } else {
             "dark"
         };
-        self.theme.set(next.to_string());
-        if let Some(ls) = local_storage() {
-            let _ = ls.set_item(THEME_STORAGE_KEY, next);
-        }
-        apply_html_attr("data-theme", next);
-    }
-
-    pub fn set_skin(&self, next: &str) {
-        let val = if next == "arcade" { "arcade" } else { "classic" };
-        self.skin.set(val.to_string());
-        if let Some(ls) = local_storage() {
-            let _ = ls.set_item(SKIN_STORAGE_KEY, val);
-        }
-        apply_html_attr("data-skin", val);
+        self.set_theme(next);
     }
 
     pub fn bootstrap(&self) {
@@ -278,6 +270,17 @@ impl AppState {
             .filter(|h| h.user_id == user_id && h.date >= from6 && h.date <= to6)
             .collect();
 
+        let all_steps: Vec<DailySteps> = get_all("daily_steps").await.unwrap_or_default();
+        let steps: Vec<DailySteps> = all_steps
+            .into_iter()
+            .filter(|s| s.user_id == user_id && s.date >= from6 && s.date <= to6)
+            .collect();
+        if let Some(latest) = steps.first() {
+            if latest.target > 0 {
+                self.step_target.set(latest.target);
+            }
+        }
+
         let exercises: Vec<Exercise> = get_all("exercises").await.unwrap_or_default();
 
         let all_sets: Vec<WorkoutSet> = get_all("workout_sets").await.unwrap_or_default();
@@ -320,6 +323,7 @@ impl AppState {
             .collect();
 
         self.habits.set(habits);
+        self.daily_steps.set(steps);
         self.exercises.set(exercises);
         self.workout_sets.set(sets);
         self.cardio.set(cardio);
@@ -366,6 +370,24 @@ impl AppState {
                 |_, r| r.clone(),
             );
             self.habits.set(merged);
+        }
+
+        if let Ok(remote_st) = fetch_daily_steps_range(user_id, &from6, &to6).await {
+            let _ = bulk_put("daily_steps", &remote_st).await;
+            let local = self.daily_steps.get_untracked();
+            let mut merged = merge_by_key(
+                &local,
+                &remote_st,
+                |i| format!("{}:{}", i.user_id, i.date),
+                |l, r| if l.updated_at > r.updated_at { l.clone() } else { r.clone() },
+            );
+            merged.sort_by(|a, b| b.date.cmp(&a.date));
+            if let Some(latest) = merged.first() {
+                if latest.target > 0 {
+                    self.step_target.set(latest.target);
+                }
+            }
+            self.daily_steps.set(merged);
         }
 
         if let Ok(remote_ex) = fetch_exercises().await {
@@ -933,45 +955,78 @@ impl AppState {
         });
     }
 
-    pub fn total_xp(&self) -> u32 {
-        let h = self.habits.with(|l| l.len() as u32) * 10;
-        let strength_days = self.workout_sets.with(|l| {
-            l.iter()
-                .map(|s| s.date.as_str())
-                .collect::<HashSet<_>>()
-                .len() as u32
-        }) * 25;
-        let c = self.cardio.with(|l| l.len() as u32) * 15;
-        let j = self.journal.with(|l| l.len() as u32) * 12;
-        let t = self
-            .tasks
-            .with(|l| l.iter().filter(|x| x.status == TaskStatus::Done).count() as u32)
-            * 20;
-        h + strength_days + c + j + t
+    pub fn steps_for_date(&self, date: &str) -> (u32, u32) {
+        let default_target = self.step_target.get().max(1);
+        self.daily_steps.with(|list| {
+            list.iter()
+                .find(|s| s.date == date)
+                .map(|s| (s.steps, s.target.max(1)))
+                .unwrap_or((0, default_target))
+        })
     }
 
-    pub fn arcade_level(&self) -> u32 {
-        self.total_xp() / 500 + 1
+    pub fn set_daily_steps(&self, date: String, steps: u32, target: u32) {
+        let Some(u) = self.user.get_untracked() else { return };
+        let clean_target = target.max(1000);
+        self.step_target.set(clean_target);
+        let existing_id = self
+            .daily_steps
+            .with_untracked(|list| list.iter().find(|s| s.date == date).map(|s| s.id.clone()));
+        let row = DailySteps {
+            id: existing_id.unwrap_or_else(|| Uuid::new_v4().to_string()),
+            user_id: u.id.clone(),
+            date: date.clone(),
+            steps,
+            target: clean_target,
+            updated_at: now_iso_utc(),
+        };
+        self.daily_steps.update(|list| {
+            list.retain(|s| s.date != date);
+            list.insert(0, row.clone());
+        });
+        if steps >= clean_target {
+            self.mark_habit_done(HabitType::Steps, date);
+        } else {
+            self.mark_habit_undone(HabitType::Steps, date);
+        }
+        let state = *self;
+        spawn_local(async move {
+            let _ = put_one("daily_steps", &row).await;
+            if let Ok(v) = serde_json::to_value(&row) {
+                let _ = enqueue_sync(SyncTable::DailySteps, SyncOp::Upsert, v).await;
+            }
+            state.trigger_drain();
+        });
     }
 
-    pub fn arcade_xp_in_level(&self) -> u32 {
-        self.total_xp() % 500
+    pub fn save_step_target(&self, target: u32) {
+        let clean = target.max(1000);
+        self.step_target.set(clean);
+        let Some(u) = self.user.get_untracked() else { return };
+        let state = *self;
+        spawn_local(async move {
+            if is_supabase_configured() && is_online() {
+                let _ = update_step_sync_target(&u.id, clean).await;
+            }
+            state.toast_ok(format!("Цель шагов: {}", clean));
+        });
     }
 
-    pub fn arcade_coins(&self) -> u32 {
-        self.habits.with(|l| l.len() as u32)
-            + self
-                .tasks
-                .with(|l| l.iter().filter(|x| x.status == TaskStatus::Done).count() as u32)
-    }
-
-    pub fn arcade_combo(&self) -> u32 {
-        let today = self.today.get();
-        HabitType::ORDER
-            .iter()
-            .map(|h| self.habit_streak(*h, &today))
-            .max()
-            .unwrap_or(0)
+    pub fn week_momentum(&self, ref_date: &str) -> u32 {
+        let habits = self.habits.get();
+        let denom = (HabitType::ORDER.len() as u32) * 7;
+        let mut total = 0u32;
+        for delta in 0..7 {
+            let d = shift_days(ref_date, -delta);
+            let mut seen = HashSet::new();
+            for c in &habits {
+                if c.date == d {
+                    seen.insert(c.habit_type);
+                }
+            }
+            total += seen.len() as u32;
+        }
+        ((total * 100) / denom.max(1)).min(100)
     }
 }
 
@@ -979,6 +1034,15 @@ fn apply_html_attr(attr: &str, value: &str) {
     if let Some(doc) = web_sys::window().and_then(|w| w.document()) {
         if let Some(el) = doc.document_element() {
             let _ = el.set_attribute(attr, value);
+        }
+    }
+}
+
+fn apply_theme_color(theme: &str) {
+    let color = if theme == "light" { "#f5f5f3" } else { "#0c0c0c" };
+    if let Some(doc) = web_sys::window().and_then(|w| w.document()) {
+        if let Ok(Some(meta)) = doc.query_selector("meta[name='theme-color']") {
+            let _ = meta.set_attribute("content", color);
         }
     }
 }

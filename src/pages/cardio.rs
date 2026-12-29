@@ -2,8 +2,9 @@ use leptos::prelude::*;
 use leptos_router::hooks::{use_navigate, use_query_map};
 
 use crate::components::heatmap::CardioHeatmap;
-use crate::components::icons::{IconChevronDown, IconTrash};
+use crate::components::icons::IconTrash;
 use crate::components::page_header::PageHeader;
+use crate::config::app_path;
 use crate::dates::{day_head_kicker, day_scope_label, format_ru_day_month, is_iso_date};
 use crate::models::CardioType;
 use crate::state::AppState;
@@ -40,17 +41,6 @@ pub fn CardioPage() -> impl IntoView {
         items.sort_by(|a, b| b.created_at.cmp(&a.created_at));
         items
     });
-
-    let on_type_change = move |ev: web_sys::Event| {
-        let val = event_target_value(&ev);
-        if let Some(t) = CardioType::from_str_opt(&val) {
-            kind.set(t);
-            duration_str.set(t.default_duration().to_string());
-            if !t.has_distance() {
-                distance_str.set(String::new());
-            }
-        }
-    };
 
     let on_submit = {
         let nav = navigate.clone();
@@ -108,41 +98,53 @@ pub fn CardioPage() -> impl IntoView {
             distance_str.set(String::new());
             state.toast_ok("Записано");
             let href = if d == today {
-                "/".to_string()
+                app_path("/")
             } else {
-                format!("/?date={}", d)
+                format!("{}?date={}", app_path("/"), d)
             };
             nav(&href, Default::default());
         }
     };
 
+    let nav_back = navigate.clone();
+
     view! {
-        <div class="page-shell">
+        <div class="page-shell page-enter">
             <PageHeader
                 kicker=Signal::derive(move || day_head_kicker(&view_date.get(), &state.today.get()))
-                title=Signal::derive(|| "Другая активность".to_string())
+                title=Signal::derive(|| "Кардио".to_string())
                 subtitle=Signal::derive(move || format!(
-                    "Запиши активность за {}",
+                    "Активность за {}",
                     day_scope_label(&view_date.get(), &state.today.get()).to_lowercase()
                 ))
+                on_back=Callback::new(move |_| nav_back(&app_path("/"), Default::default()))
             />
 
-            <form on:submit=on_submit class="hairline flex flex-col gap-3 rounded-3xl bg-(--color-bg-soft) p-4">
-                <label class="flex flex-col gap-1">
-                    <span class="text-xs text-(--color-fg-mute)">"Тип активности"</span>
-                    <div class="relative">
-                        <select
-                            prop:value=move || kind.get().as_str()
-                            on:change=on_type_change
-                            class="native-select tap-target"
+            <form on:submit=on_submit class="card-surface flex flex-col gap-3 p-4">
+                <div class="flex flex-wrap gap-1.5">
+                    {CardioType::ORDER.into_iter().map(|t| view! {
+                        <button
+                            type="button"
+                            on:click=move |_| {
+                                kind.set(t);
+                                duration_str.set(t.default_duration().to_string());
+                                if !t.has_distance() {
+                                    distance_str.set(String::new());
+                                }
+                            }
+                            class=move || format!(
+                                "pressable-sm rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors {}",
+                                if kind.get() == t {
+                                    "border-(--color-accent) bg-(--color-accent) text-(--color-accent-ink)"
+                                } else {
+                                    "border-(--color-border) bg-(--color-bg-mute) text-(--color-fg-soft)"
+                                }
+                            )
                         >
-                            {CardioType::ORDER.into_iter().map(|t| view! {
-                                <option value=t.as_str()>{t.label()}</option>
-                            }).collect_view()}
-                        </select>
-                        <IconChevronDown size=16 class="select-chevron" />
-                    </div>
-                </label>
+                            {t.label()}
+                        </button>
+                    }).collect_view()}
+                </div>
 
                 <div class=move || format!("grid gap-2 {}", if kind.get().has_distance() { "grid-cols-2" } else { "" })>
                     <label class="flex flex-col gap-1">
@@ -154,7 +156,7 @@ pub fn CardioPage() -> impl IntoView {
                             required
                             prop:value=move || duration_str.get()
                             on:input=move |ev| duration_str.set(event_target_value(&ev))
-                            class="rounded-xl bg-(--color-bg-mute) px-3 py-2 outline-none tabular-nums"
+                            class="hairline rounded-xl bg-(--color-bg-mute) px-3 py-2.5 font-mono outline-none tabular-nums"
                         />
                     </label>
                     {move || kind.get().has_distance().then(|| view! {
@@ -168,7 +170,7 @@ pub fn CardioPage() -> impl IntoView {
                                 placeholder="—"
                                 prop:value=move || distance_str.get()
                                 on:input=move |ev| distance_str.set(event_target_value(&ev))
-                                class="rounded-xl bg-(--color-bg-mute) px-3 py-2 outline-none tabular-nums"
+                                class="hairline rounded-xl bg-(--color-bg-mute) px-3 py-2.5 font-mono outline-none tabular-nums"
                             />
                         </label>
                     })}
@@ -178,34 +180,31 @@ pub fn CardioPage() -> impl IntoView {
                     placeholder="Заметка"
                     prop:value=move || note.get()
                     on:input=move |ev| note.set(event_target_value(&ev))
-                    class="rounded-xl bg-(--color-bg-mute) px-3 py-2 outline-none"
+                    class="hairline rounded-xl bg-(--color-bg-mute) px-3 py-2.5 outline-none"
                 />
 
                 <button
                     type="submit"
-                    class="tap-target inline-flex items-center justify-center gap-2 rounded-2xl bg-(--color-accent) px-4 py-3 text-sm font-medium text-white active:scale-[0.99]"
+                    class="pressable tap-target inline-flex items-center justify-center rounded-xl bg-(--color-accent) px-4 py-3 text-sm font-bold text-(--color-accent-ink)"
                 >
                     "Сохранить"
                 </button>
             </form>
 
-            <section class="hairline flex flex-col gap-2 rounded-3xl bg-(--color-bg-soft) p-4">
+            <section class="card-surface flex flex-col gap-2 p-4">
                 <div class="flex items-center justify-between gap-2">
-                    <h2 class="text-sm font-semibold text-(--color-fg)">
+                    <h2 class="text-xs font-semibold uppercase tracking-[0.08em] text-(--color-fg-mute)">
                         {move || day_scope_label(&view_date.get(), &state.today.get())}
                     </h2>
-                    <span class="text-xs tabular-nums text-(--color-fg-mute)">
-                        {move || {
-                            let n = day_items.get().len();
-                            format!("{} {}", n, if n == 1 { "тренировка" } else { "тренировок" })
-                        }}
+                    <span class="font-mono text-xs tabular-nums text-(--color-fg-mute)">
+                        {move || day_items.get().len()}
                     </span>
                 </div>
 
                 {move || {
                     let list = day_items.get();
                     if list.is_empty() {
-                        view! { <p class="py-2 text-sm text-(--color-fg-mute)">"Пока ничего не записано"</p> }.into_any()
+                        view! { <p class="py-1 text-sm text-(--color-fg-mute)">"Пока ничего не записано"</p> }.into_any()
                     } else {
                         view! {
                             <ul class="flex flex-col gap-2">
@@ -223,10 +222,10 @@ pub fn CardioPage() -> impl IntoView {
                                         }
                                     }
                                     view! {
-                                        <li class="flex items-center gap-3 rounded-2xl bg-(--color-bg-mute) px-3 py-2.5">
+                                        <li class="flex items-center gap-3 rounded-xl bg-(--color-bg-mute) px-3 py-2.5">
                                             <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-                                                <span class="truncate text-sm font-medium text-(--color-fg)">{lbl}</span>
-                                                <span class="text-xs tabular-nums text-(--color-fg-mute)">{sub}</span>
+                                                <span class="truncate text-sm font-semibold text-(--color-fg)">{lbl}</span>
+                                                <span class="font-mono text-xs tabular-nums text-(--color-fg-mute)">{sub}</span>
                                             </div>
                                             <button
                                                 type="button"
@@ -239,7 +238,7 @@ pub fn CardioPage() -> impl IntoView {
                                                         state.toast_ok("Удалено");
                                                     }
                                                 }
-                                                class="grid size-9 shrink-0 place-items-center rounded-xl text-(--color-fg-mute) hover:bg-(--color-bg-soft) hover:text-rose-400"
+                                                class="pressable-sm grid size-9 shrink-0 place-items-center rounded-lg text-(--color-fg-mute) hover:text-(--color-accent-text)"
                                                 aria-label="Удалить тренировку"
                                             >
                                                 <IconTrash size=16 />

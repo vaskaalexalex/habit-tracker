@@ -5,14 +5,16 @@ use serde_json::Value;
 #[serde(rename_all = "snake_case")]
 pub enum HabitType {
     Sport,
+    Steps,
     Coding,
     Reading,
     Journal,
 }
 
 impl HabitType {
-    pub const ORDER: [HabitType; 4] = [
+    pub const ORDER: [HabitType; 5] = [
         HabitType::Sport,
+        HabitType::Steps,
         HabitType::Coding,
         HabitType::Reading,
         HabitType::Journal,
@@ -21,6 +23,7 @@ impl HabitType {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Sport => "sport",
+            Self::Steps => "steps",
             Self::Coding => "coding",
             Self::Reading => "reading",
             Self::Journal => "journal",
@@ -30,6 +33,7 @@ impl HabitType {
     pub fn label(self) -> &'static str {
         match self {
             Self::Sport => "Спорт",
+            Self::Steps => "Шаги",
             Self::Coding => "Кодинг",
             Self::Reading => "Чтение",
             Self::Journal => "Дневник",
@@ -39,6 +43,7 @@ impl HabitType {
     pub fn color_var(self) -> &'static str {
         match self {
             Self::Sport => "var(--color-sport)",
+            Self::Steps => "var(--color-steps)",
             Self::Coding => "var(--color-coding)",
             Self::Reading => "var(--color-reading)",
             Self::Journal => "var(--color-journal)",
@@ -221,8 +226,8 @@ impl TaskStatus {
     pub fn chip_class(self) -> &'static str {
         match self {
             Self::Todo => "bg-(--color-bg-mute) text-(--color-fg-soft)",
-            Self::InProgress => "bg-amber-500/15 text-amber-400",
-            Self::Done => "bg-emerald-500/15 text-emerald-400",
+            Self::InProgress => "bg-(--color-accent-soft) text-(--color-accent-text)",
+            Self::Done => "bg-(--color-bg-mute) text-(--color-fg-mute)",
         }
     }
 }
@@ -273,9 +278,9 @@ impl TaskPriority {
 
     pub fn dot_class(self) -> &'static str {
         match self {
-            Self::High => "bg-rose-500",
-            Self::Medium => "bg-amber-400",
-            Self::Low => "bg-emerald-400",
+            Self::High => "bg-(--color-accent)",
+            Self::Medium => "bg-(--color-fg-soft)",
+            Self::Low => "bg-(--color-fg-faint)",
         }
     }
 }
@@ -287,6 +292,24 @@ pub struct HabitCompletion {
     pub habit_type: HabitType,
     pub date: String,
     pub created_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DailySteps {
+    pub id: String,
+    pub user_id: String,
+    pub date: String,
+    pub steps: u32,
+    pub target: u32,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StepSyncConfig {
+    pub user_id: String,
+    pub sync_token: String,
+    pub daily_target: u32,
+    pub user_timezone: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -406,6 +429,7 @@ pub enum SyncOp {
 #[serde(rename_all = "snake_case")]
 pub enum SyncTable {
     HabitCompletions,
+    DailySteps,
     Exercises,
     WorkoutSets,
     CardioWorkouts,
@@ -419,6 +443,7 @@ impl SyncTable {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::HabitCompletions => "habit_completions",
+            Self::DailySteps => "daily_steps",
             Self::Exercises => "exercises",
             Self::WorkoutSets => "workout_sets",
             Self::CardioWorkouts => "cardio_workouts",
@@ -447,6 +472,8 @@ pub struct SyncTask {
 pub struct BackupData {
     #[serde(default)]
     pub habit_completions: Vec<HabitCompletion>,
+    #[serde(default)]
+    pub daily_steps: Vec<DailySteps>,
     #[serde(default)]
     pub exercises: Vec<Exercise>,
     #[serde(default)]

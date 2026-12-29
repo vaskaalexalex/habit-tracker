@@ -6,7 +6,7 @@ use crate::state::{AppState, ToastKind};
 pub fn ToastHost() -> impl IntoView {
     let state = expect_context::<AppState>();
     view! {
-        <div class="pointer-events-none fixed inset-x-0 top-4 z-50 mx-auto flex max-w-sm flex-col gap-2 px-4">
+        <div class="pointer-events-none fixed inset-x-0 top-4 z-50 mx-auto flex max-w-sm flex-col gap-2 px-4 safe-top">
             <For
                 each=move || state.toasts.get()
                 key=|t| t.id
@@ -14,12 +14,12 @@ pub fn ToastHost() -> impl IntoView {
             >
                 {
                     let tone = match toast.kind {
-                        ToastKind::Error => "border-rose-500/40 bg-rose-950/90 text-rose-100",
-                        ToastKind::Success => "border-emerald-500/40 bg-emerald-950/90 text-emerald-100",
-                        ToastKind::Info => "border-(--color-border) bg-(--color-bg-soft) text-(--color-fg)",
+                        ToastKind::Error => "border-(--color-accent) bg-(--color-accent) text-(--color-accent-ink)",
+                        ToastKind::Success => "border-(--color-border-strong) bg-(--color-fg) text-(--color-bg)",
+                        ToastKind::Info => "border-(--color-border-strong) bg-(--color-bg-soft) text-(--color-fg)",
                     };
                     view! {
-                        <div class=format!("rounded-2xl border px-4 py-2.5 text-center text-sm font-medium shadow-lg backdrop-blur-md {}", tone)>
+                        <div class=format!("toast-item rounded-2xl border px-4 py-2.5 text-center text-sm font-semibold shadow-lg {}", tone)>
                             {toast.message}
                         </div>
                     }

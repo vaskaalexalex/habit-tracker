@@ -1,10 +1,8 @@
 pub mod cardio;
-pub mod exercises;
 pub mod home;
 pub mod journal;
 pub mod login;
 pub mod profile;
-pub mod sport;
 pub mod strength;
 pub mod task_detail;
 pub mod tasks;
