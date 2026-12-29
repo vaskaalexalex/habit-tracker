@@ -3,7 +3,7 @@ use leptos_router::hooks::use_navigate;
 use wasm_bindgen_futures::spawn_local;
 
 use crate::components::icons::{IconEye, IconEyeOff, IconLock, IconMail};
-use crate::config::app_path;
+use crate::config::{app_path, nav_opts};
 use crate::state::AppState;
 
 #[component]
@@ -39,7 +39,7 @@ pub fn LoginPage() -> impl IntoView {
             match res {
                 Ok(()) => {
                     state.toast_ok("Добро пожаловать");
-                    nav(&app_path("/"), Default::default());
+                    nav(&app_path("/"), nav_opts());
                 }
                 Err(err) => state.toast_err(err),
             }

@@ -1,6 +1,9 @@
 use gloo_net::http::Request;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
+use std::future::Future;
+use std::pin::pin;
+use std::task::Poll;
 
 use crate::config::{
     is_supabase_configured, supabase_anon_key, supabase_url, AUTH_STORAGE_KEY,
@@ -13,6 +16,22 @@ use crate::models::{
 };
 
 const JWT_SKEW_MS: f64 = 120_000.0;
+const HTTP_TIMEOUT_MS: u32 = 12_000;
+
+async fn with_http_timeout<T, F: Future<Output = Result<T, String>>>(fut: F) -> Result<T, String> {
+    let mut fut = pin!(fut);
+    let mut timer = pin!(gloo_timers::future::TimeoutFuture::new(HTTP_TIMEOUT_MS));
+    std::future::poll_fn(|cx| {
+        if let Poll::Ready(res) = fut.as_mut().poll(cx) {
+            return Poll::Ready(res);
+        }
+        if let Poll::Ready(()) = timer.as_mut().poll(cx) {
+            return Poll::Ready(Err("Превышено время ожидания сервера".to_string()));
+        }
+        Poll::Pending
+    })
+    .await
+}
 
 pub fn local_storage() -> Option<web_sys::Storage> {
     web_sys::window()?.local_storage().ok().flatten()
@@ -241,20 +260,23 @@ pub async fn ensure_fresh_session() -> Option<AuthSession> {
 
 async fn get_json<T: DeserializeOwned>(query: &str) -> Result<T, String> {
     let _ = ensure_fresh_session().await;
-    let resp = Request::get(&rest_url(query))
-        .header("apikey", supabase_anon_key())
-        .header("Authorization", &format!("Bearer {}", auth_bearer()))
-        .header("Accept", "application/json")
-        .header("x-client-info", "habit-tracker-rust")
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    let status = resp.status();
-    let text = resp.text().await.map_err(|e| e.to_string())?;
-    if !(200..300).contains(&status) {
-        return Err(format!("HTTP {}: {}", status, text));
-    }
-    serde_json::from_str(&text).map_err(|e| e.to_string())
+    with_http_timeout(async move {
+        let resp = Request::get(&rest_url(query))
+            .header("apikey", supabase_anon_key())
+            .header("Authorization", &format!("Bearer {}", auth_bearer()))
+            .header("Accept", "application/json")
+            .header("x-client-info", "habit-tracker-rust")
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        let status = resp.status();
+        let text = resp.text().await.map_err(|e| e.to_string())?;
+        if !(200..300).contains(&status) {
+            return Err(format!("HTTP {}: {}", status, text));
+        }
+        serde_json::from_str(&text).map_err(|e| e.to_string())
+    })
+    .await
 }
 
 pub async fn post_upsert(table: &str, payload: &Value, on_conflict: Option<&str>) -> Result<(), String> {
@@ -263,41 +285,50 @@ pub async fn post_upsert(table: &str, payload: &Value, on_conflict: Option<&str>
         Some(cols) => format!("{}?on_conflict={}", table, cols),
         None => table.to_string(),
     };
-    let resp = Request::post(&rest_url(&query))
-        .header("apikey", supabase_anon_key())
-        .header("Authorization", &format!("Bearer {}", auth_bearer()))
-        .header("Content-Type", "application/json")
-        .header("Prefer", "resolution=merge-duplicates,return=minimal")
-        .header("x-client-info", "habit-tracker-rust")
-        .body(payload.to_string())
-        .map_err(|e| e.to_string())?
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    let status = resp.status();
-    if !(200..300).contains(&status) {
-        let text = resp.text().await.unwrap_or_default();
-        return Err(format!("upsert {} HTTP {}: {}", table, status, text));
-    }
-    Ok(())
+    let body = payload.to_string();
+    let tbl = table.to_string();
+    with_http_timeout(async move {
+        let resp = Request::post(&rest_url(&query))
+            .header("apikey", supabase_anon_key())
+            .header("Authorization", &format!("Bearer {}", auth_bearer()))
+            .header("Content-Type", "application/json")
+            .header("Prefer", "resolution=merge-duplicates,return=minimal")
+            .header("x-client-info", "habit-tracker-rust")
+            .body(body)
+            .map_err(|e| e.to_string())?
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        let status = resp.status();
+        if !(200..300).contains(&status) {
+            let text = resp.text().await.unwrap_or_default();
+            return Err(format!("upsert {} HTTP {}: {}", tbl, status, text));
+        }
+        Ok(())
+    })
+    .await
 }
 
 pub async fn delete_query(query: &str) -> Result<(), String> {
     let _ = ensure_fresh_session().await;
-    let resp = Request::delete(&rest_url(query))
-        .header("apikey", supabase_anon_key())
-        .header("Authorization", &format!("Bearer {}", auth_bearer()))
-        .header("Prefer", "return=minimal")
-        .header("x-client-info", "habit-tracker-rust")
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    let status = resp.status();
-    if !(200..300).contains(&status) {
-        let text = resp.text().await.unwrap_or_default();
-        return Err(format!("delete {} HTTP {}: {}", query, status, text));
-    }
-    Ok(())
+    let q = query.to_string();
+    with_http_timeout(async move {
+        let resp = Request::delete(&rest_url(&q))
+            .header("apikey", supabase_anon_key())
+            .header("Authorization", &format!("Bearer {}", auth_bearer()))
+            .header("Prefer", "return=minimal")
+            .header("x-client-info", "habit-tracker-rust")
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        let status = resp.status();
+        if !(200..300).contains(&status) {
+            let text = resp.text().await.unwrap_or_default();
+            return Err(format!("delete {} HTTP {}: {}", q, status, text));
+        }
+        Ok(())
+    })
+    .await
 }
 
 pub async fn run_sync_task(task: &SyncTask) -> Result<(), String> {

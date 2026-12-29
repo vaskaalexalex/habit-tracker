@@ -5,7 +5,7 @@ use wasm_bindgen_futures::spawn_local;
 
 use crate::components::heatmap::JournalHeatmap;
 use crate::components::page_header::PageHeader;
-use crate::config::app_path;
+use crate::config::{app_path, nav_opts};
 use crate::dates::{day_head_kicker, format_ru_day_month, is_iso_date};
 use crate::state::AppState;
 
@@ -99,7 +99,7 @@ pub fn JournalPage() -> impl IntoView {
             } else {
                 format!("{}?date={}", base, iso)
             };
-            nav(&href, Default::default());
+            nav(&href, nav_opts());
         })
     };
 
@@ -111,7 +111,7 @@ pub fn JournalPage() -> impl IntoView {
                 kicker=Signal::derive(move || day_head_kicker(&view_date.get(), &state.today.get()))
                 title=Signal::derive(|| "Дневник".to_string())
                 subtitle=Signal::derive(move || format_ru_day_month(&view_date.get()))
-                on_back=Callback::new(move |_| nav_back(&app_path("/"), Default::default()))
+                on_back=Callback::new(move |_| nav_back(&app_path("/"), nav_opts()))
             />
 
             <div class="card-surface flex flex-col gap-3 p-4">

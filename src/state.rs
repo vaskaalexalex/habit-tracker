@@ -234,10 +234,9 @@ impl AppState {
             .ok_or_else(|| "Пользователь не найден".to_string())?;
         let uid = user.id.clone();
         self.user.set(Some(user));
-        self.hydrate_local(&uid).await;
-        self.syncing.set(true);
         let state = *self;
         spawn_local(async move {
+            state.hydrate_local(&uid).await;
             state.refresh_remote(&uid).await;
         });
         Ok(())
@@ -261,8 +260,10 @@ impl AppState {
         }
         let state = *self;
         spawn_local(async move {
-            state.refresh_remote(&u.id).await;
-            state.toast_ok("Данные синхронизированы");
+            match state.refresh_remote_inner(&u.id).await {
+                Ok(()) => state.toast_ok("Данные синхронизированы"),
+                Err(msg) => state.toast_err(msg),
+            }
         });
     }
 
@@ -363,9 +364,16 @@ impl AppState {
     }
 
     pub async fn refresh_remote(&self, user_id: &str) {
+        let _ = self.refresh_remote_inner(user_id).await;
+    }
+
+    async fn refresh_remote_inner(&self, user_id: &str) -> Result<(), String> {
         if !is_supabase_configured() || !is_online() {
             self.online.set(is_online());
-            return;
+            return Err("Нет связи с сервером".to_string());
+        }
+        if self.syncing.get_untracked() {
+            return Ok(());
         }
         self.online.set(true);
         self.syncing.set(true);
@@ -375,6 +383,7 @@ impl AppState {
 
         let today = self.today.get_untracked();
         let (from12, to12) = last_n_months_range(12, &today);
+        let mut auth_expired = false;
 
         if let Ok(Some(prof)) = fetch_user_profile(user_id).await {
             if !prof.display_name.trim().is_empty() {
@@ -386,16 +395,22 @@ impl AppState {
             }
         }
 
-        if let Ok(remote_h) = fetch_habit_completions_range(user_id, &from12, &to12).await {
-            let local = self.habits.get_untracked();
-            let merged = merge_by_key(
-                &local,
-                &remote_h,
-                |i| format!("{}:{}:{}", i.user_id, i.habit_type.as_str(), i.date),
-                |_, r| r.clone(),
-            );
-            self.habits.set(merged);
-            let _ = bulk_put("habit_completions", &remote_h).await;
+        match fetch_habit_completions_range(user_id, &from12, &to12).await {
+            Ok(remote_h) => {
+                let local = self.habits.get_untracked();
+                let merged = merge_by_key(
+                    &local,
+                    &remote_h,
+                    |i| format!("{}:{}:{}", i.user_id, i.habit_type.as_str(), i.date),
+                    |_, r| r.clone(),
+                );
+                self.habits.set(merged);
+                let _ = bulk_put("habit_completions", &remote_h).await;
+            }
+            Err(e) if e.contains("HTTP 401") || e.contains("JWT") => {
+                auth_expired = true;
+            }
+            Err(_) => {}
         }
 
         if let Ok(remote_st) = fetch_daily_steps_range(user_id, &from12, &to12).await {
@@ -486,6 +501,11 @@ impl AppState {
 
         self.pending_sync.set(pending_sync_count().await);
         self.syncing.set(false);
+        if auth_expired {
+            Err("Сессия истекла — перезайди в Настройках".to_string())
+        } else {
+            Ok(())
+        }
     }
 
     pub fn trigger_drain(&self) {

@@ -8,7 +8,7 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::spawn_local;
 
 use crate::components::toast_host::ToastHost;
-use crate::config::{app_path, base_path};
+use crate::config::{app_path, base_path, nav_opts};
 use crate::dates::iso_today;
 use crate::pages::cardio::CardioPage;
 use crate::pages::home::HomePage;
@@ -44,9 +44,9 @@ fn AuthGuardShell() -> impl IntoView {
         let is_auth = path.starts_with(&login_path_eff) || path.starts_with(&auth_prefix_eff);
         let has_user = state.user.get().is_some();
         if !has_user && !is_auth {
-            navigate(&login_path_eff, Default::default());
+            navigate(&login_path_eff, nav_opts());
         } else if has_user && path.starts_with(&login_path_eff) {
-            navigate(&home_path, Default::default());
+            navigate(&home_path, nav_opts());
         }
     });
 
@@ -81,7 +81,7 @@ fn AuthGuardShell() -> impl IntoView {
 fn AuthCallbackPage() -> impl IntoView {
     let navigate = use_navigate();
     Effect::new(move |_| {
-        navigate(&app_path("/"), Default::default());
+        navigate(&app_path("/"), nav_opts());
     });
     view! { <div class="min-h-dvh bg-(--color-bg)"></div> }
 }

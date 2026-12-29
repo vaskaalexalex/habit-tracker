@@ -5,7 +5,7 @@ use crate::components::icons::{
     IconAlarmClock, IconCheck, IconChevronRight, IconPlus, IconX,
 };
 use crate::components::page_header::PageHeader;
-use crate::config::app_path;
+use crate::config::{app_path, nav_opts};
 use crate::deadline::{deadline_label, deadline_state, DeadlineState};
 use crate::models::TaskStatus;
 use crate::state::AppState;
@@ -94,7 +94,7 @@ pub fn TasksPage() -> impl IntoView {
                 kicker=Signal::derive(|| "Трекер".to_string())
                 title=Signal::derive(|| "Задачи".to_string())
                 subtitle=Signal::derive(move || format!("{} активных", active_count.get()))
-                on_back=Callback::new(move |_| nav_back(&app_path("/"), Default::default()))
+                on_back=Callback::new(move |_| nav_back(&app_path("/"), nav_opts()))
             />
 
             <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5">
@@ -249,7 +249,7 @@ pub fn TasksPage() -> impl IntoView {
 
                                 <button
                                     type="button"
-                                    on:click=move |_| nav_click(&app_path(&format!("/tasks/{}", tid)), Default::default())
+                                    on:click=move |_| nav_click(&app_path(&format!("/tasks/{}", tid)), nav_opts())
                                     class="flex min-w-0 flex-1 flex-col gap-1 text-left"
                                 >
                                     <span class=format!(

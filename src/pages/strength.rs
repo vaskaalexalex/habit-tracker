@@ -11,7 +11,7 @@ use crate::components::icons::{
     IconChevronDown, IconMinus, IconPlus, IconSave, IconTimer, IconTrash, IconX,
 };
 use crate::components::page_header::PageHeader;
-use crate::config::{app_path, STRENGTH_DRAFT_KEY};
+use crate::config::{app_path, nav_opts, STRENGTH_DRAFT_KEY};
 use crate::dates::{day_head_kicker, format_ru_day_month, format_ru_full, is_iso_date};
 use crate::models::{Exercise, MuscleGroup};
 use crate::state::AppState;
@@ -288,7 +288,7 @@ pub fn StrengthPage() -> impl IntoView {
             } else {
                 format!("{}?date={}", app_path("/"), d)
             };
-            nav(&href, Default::default());
+            nav(&href, nav_opts());
         }
     };
 
@@ -322,7 +322,7 @@ pub fn StrengthPage() -> impl IntoView {
             } else {
                 format!("{}?date={}", app_path("/sport/strength"), iso)
             };
-            nav(&href, Default::default());
+            nav(&href, nav_opts());
         })
     };
 
@@ -356,7 +356,7 @@ pub fn StrengthPage() -> impl IntoView {
                     } else {
                         format!("{}?date={}", app_path("/sport"), d)
                     };
-                    nav_back(&href, Default::default());
+                    nav_back(&href, nav_opts());
                 })
             >
                 <span class="font-mono text-xs font-semibold text-(--color-fg-mute) tabular-nums">
@@ -441,6 +441,8 @@ pub fn StrengthPage() -> impl IntoView {
                                     let is_filled = has_ex && row.weight > 0.0 && row.sets > 0;
                                     let can_clear = has_ex || row.weight > 0.0 || row.sets > 0;
 
+                                    let only_one_row = total_rows <= 1;
+
                                     view! {
                                         <div class=format!(
                                             "card-surface flex flex-col gap-2.5 p-3 transition-colors {}",
@@ -502,7 +504,7 @@ pub fn StrengthPage() -> impl IntoView {
                                                 </button>
                                                 <button
                                                     type="button"
-                                                    disabled=total_rows <= 1
+                                                    disabled=only_one_row
                                                     on:click=move |_| {
                                                         rows.update(|list| list.retain(|x| x.id != row_id_del));
                                                     }

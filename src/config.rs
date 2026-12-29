@@ -63,3 +63,11 @@ pub fn short_build_id(id: &str) -> String {
         id.to_string()
     }
 }
+
+#[cfg(target_arch = "wasm32")]
+pub fn nav_opts() -> leptos_router::NavigateOptions {
+    leptos_router::NavigateOptions {
+        resolve: false,
+        ..Default::default()
+    }
+}

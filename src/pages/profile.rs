@@ -9,7 +9,7 @@ use crate::components::icons::{
 };
 use crate::components::page_header::PageHeader;
 use crate::components::switch_toggle::SwitchToggle;
-use crate::config::{app_path, is_supabase_configured, local_build_id, short_build_id};
+use crate::config::{app_path, is_supabase_configured, local_build_id, nav_opts, short_build_id};
 use crate::models::StepSyncConfig;
 use crate::push::{
     disable_habit_reminders, enable_habit_reminders, fetch_deployed_build_meta, force_app_update,
@@ -199,7 +199,7 @@ pub fn ProfilePage() -> impl IntoView {
         move |_| {
             state.sign_out();
             state.toast_ok("Вы вышли");
-            nav(&app_path("/login"), Default::default());
+            nav(&app_path("/login"), nav_opts());
         }
     };
 
@@ -230,7 +230,7 @@ pub fn ProfilePage() -> impl IntoView {
             <PageHeader
                 kicker=Signal::derive(|| "Аккаунт и PWA".to_string())
                 title=Signal::derive(|| "Настройки".to_string())
-                on_back=Callback::new(move |_| nav_back(&app_path("/"), Default::default()))
+                on_back=Callback::new(move |_| nav_back(&app_path("/"), nav_opts()))
             />
 
             {move || has_update.get().then(|| view! {

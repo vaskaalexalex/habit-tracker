@@ -11,7 +11,7 @@ use crate::components::icons::{
     IconAlarmClock, IconCheck, IconChevronDown, IconChevronLeft, IconChevronRight, IconFlame,
     IconPlus, IconRefresh, IconSettings,
 };
-use crate::config::app_path;
+use crate::config::{app_path, nav_opts};
 use crate::dates::{
     day_head_kicker, format_month_year_ru, format_ru_day_month, is_iso_date, monday_based_dow,
     parse_iso, shift_days,
@@ -344,7 +344,7 @@ pub fn HomePage() -> impl IntoView {
                 }
             }
             let href = with_date_query("/", &date, &today);
-            nav(&href, Default::default());
+            nav(&href, nav_opts());
         })
     };
 
@@ -354,7 +354,7 @@ pub fn HomePage() -> impl IntoView {
             let d = view_date.get_untracked();
             let today = state.today.get_untracked();
             sheet.set(ActiveSheet::None);
-            nav(&with_date_query("/sport", &d, &today), Default::default());
+            nav(&with_date_query("/sport", &d, &today), nav_opts());
         }
     };
 
@@ -364,7 +364,7 @@ pub fn HomePage() -> impl IntoView {
             let d = view_date.get_untracked();
             let today = state.today.get_untracked();
             sheet.set(ActiveSheet::None);
-            nav(&with_date_query("/sport/cardio", &d, &today), Default::default());
+            nav(&with_date_query("/sport/cardio", &d, &today), nav_opts());
         }
     };
 
@@ -372,7 +372,7 @@ pub fn HomePage() -> impl IntoView {
         let nav = navigate.clone();
         move || {
             sheet.set(ActiveSheet::None);
-            nav(&app_path("/tasks"), Default::default());
+            nav(&app_path("/tasks"), nav_opts());
         }
     };
 
@@ -380,7 +380,7 @@ pub fn HomePage() -> impl IntoView {
         let nav = navigate.clone();
         move |_| {
             sheet.set(ActiveSheet::None);
-            nav(&app_path("/profile"), Default::default());
+            nav(&app_path("/profile"), nav_opts());
         }
     };
 
@@ -390,7 +390,7 @@ pub fn HomePage() -> impl IntoView {
             let today = state.today.get_untracked();
             selected_date.set(today);
             scroll_to_week((WEEKS_COUNT - 1) as usize);
-            nav(&app_path("/"), Default::default());
+            nav(&app_path("/"), nav_opts());
         }
     };
 
@@ -454,6 +454,9 @@ pub fn HomePage() -> impl IntoView {
             _ => String::new(),
         }
     });
+
+    let at_first_week = move || visible_week_idx.get() == 0;
+    let at_last_week = move || visible_week_idx.get() + 1 >= WEEKS_COUNT as usize;
 
     let open_sport_card = open_sport.clone();
     let open_sport_btn = open_sport.clone();
@@ -522,7 +525,7 @@ pub fn HomePage() -> impl IntoView {
                     <div class="flex items-center gap-1">
                         <button
                             type="button"
-                            disabled=move || visible_week_idx.get() == 0
+                            disabled=at_first_week
                             on:click=move |_| {
                                 let cur = visible_week_idx.get_untracked();
                                 if cur > 0 {
@@ -536,7 +539,7 @@ pub fn HomePage() -> impl IntoView {
                         </button>
                         <button
                             type="button"
-                            disabled=move || visible_week_idx.get() >= (WEEKS_COUNT - 1) as usize
+                            disabled=at_last_week
                             on:click=move |_| {
                                 let cur = visible_week_idx.get_untracked();
                                 if cur + 1 < WEEKS_COUNT as usize {

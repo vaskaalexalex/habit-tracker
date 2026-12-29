@@ -3,6 +3,9 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
+use std::future::Future;
+use std::pin::pin;
+use std::task::Poll;
 use wasm_bindgen::JsValue;
 use wasm_bindgen_futures::JsFuture;
 
@@ -16,8 +19,24 @@ use crate::supabase::{is_online, run_sync_task};
 
 const DB_NAME: &str = "habit-tracker";
 const DB_VERSION: u32 = 21;
+const IDB_TIMEOUT_MS: u32 = 2500;
 const BACKUP_APP_ID: &str = "habit-tracker";
 pub const BACKUP_SCHEMA_VERSION: u32 = 1;
+
+async fn with_timeout<T, F: Future<Output = Result<T, String>>>(ms: u32, fut: F) -> Result<T, String> {
+    let mut fut = pin!(fut);
+    let mut timer = pin!(gloo_timers::future::TimeoutFuture::new(ms));
+    std::future::poll_fn(|cx| {
+        if let Poll::Ready(res) = fut.as_mut().poll(cx) {
+            return Poll::Ready(res);
+        }
+        if let Poll::Ready(()) = timer.as_mut().poll(cx) {
+            return Poll::Ready(Err("idb timeout".to_string()));
+        }
+        Poll::Pending
+    })
+    .await
+}
 
 const DATA_STORES: [&str; 9] = [
     "habit_completions",
@@ -48,7 +67,10 @@ async fn open_db() -> Result<Rexie, String> {
             .key_path("id")
             .auto_increment(true),
     );
-    builder.build().await.map_err(|e| format!("{:?}", e))
+    with_timeout(IDB_TIMEOUT_MS, async move {
+        builder.build().await.map_err(|e| format!("{:?}", e))
+    })
+    .await
 }
 
 pub async fn get_all<T: DeserializeOwned>(store_name: &str) -> Result<Vec<T>, String> {
@@ -254,8 +276,17 @@ pub async fn drain_queue() -> (usize, usize) {
             Err(err) => {
                 failed += 1;
                 task.attempts += 1;
-                task.last_error = Some(err);
-                let _ = put_one("sync_queue", &task).await;
+                let permanent = err.contains("HTTP 400")
+                    || err.contains("HTTP 403")
+                    || err.contains("HTTP 404")
+                    || err.contains("HTTP 409")
+                    || err.contains("HTTP 422");
+                if permanent || task.attempts >= 3 {
+                    let _ = delete_sync_id(id).await;
+                } else {
+                    task.last_error = Some(err);
+                    let _ = put_one("sync_queue", &task).await;
+                }
             }
         }
     }

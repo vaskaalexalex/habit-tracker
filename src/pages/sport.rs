@@ -7,7 +7,7 @@ use crate::components::icons::{
     IconChevronRight, IconDumbbell, IconHeartPulse, IconTrash,
 };
 use crate::components::page_header::PageHeader;
-use crate::config::app_path;
+use crate::config::{app_path, nav_opts};
 use crate::dates::{day_head_kicker, day_scope_label, format_ru_day_month, is_iso_date};
 use crate::models::CardioType;
 use crate::state::AppState;
@@ -126,7 +126,7 @@ pub fn SportPage() -> impl IntoView {
             cardio_dist.set(String::new());
             cardio_note.set(String::new());
             state.toast_ok(format!("{} · {} мин", t.label(), dur));
-            nav(&with_date("/", &d, &today), Default::default());
+            nav(&with_date("/", &d, &today), nav_opts());
         }
     };
 
@@ -139,7 +139,7 @@ pub fn SportPage() -> impl IntoView {
                 on_back=Callback::new(move |_| {
                     let d = view_date.get_untracked();
                     let today = state.today.get_untracked();
-                    nav_back(&with_date("/", &d, &today), Default::default());
+                    nav_back(&with_date("/", &d, &today), nav_opts());
                 })
             />
 
@@ -172,7 +172,7 @@ pub fn SportPage() -> impl IntoView {
                     let nav = nav_strength_day.clone();
                     Callback::new(move |iso: String| {
                         let today = state.today.get_untracked();
-                        nav(&with_date("/sport/strength", &iso, &today), Default::default());
+                        nav(&with_date("/sport/strength", &iso, &today), nav_opts());
                     })
                 };
                 view! {
@@ -182,7 +182,7 @@ pub fn SportPage() -> impl IntoView {
                             on:click=move |_| {
                                 let d = view_date.get_untracked();
                                 let today = state.today.get_untracked();
-                                go_strength(&with_date("/sport/strength", &d, &today), Default::default());
+                                go_strength(&with_date("/sport/strength", &d, &today), nav_opts());
                             }
                             class="pressable card-surface flex items-center gap-3.5 p-4 text-left"
                         >
@@ -249,7 +249,7 @@ pub fn SportPage() -> impl IntoView {
                     let nav = nav_cardio_day.clone();
                     Callback::new(move |iso: String| {
                         let today = state.today.get_untracked();
-                        nav(&with_date("/sport", &iso, &today), Default::default());
+                        nav(&with_date("/sport", &iso, &today), nav_opts());
                     })
                 };
                 view! {

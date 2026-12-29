@@ -4,7 +4,7 @@ use leptos_router::hooks::{use_navigate, use_query_map};
 use crate::components::heatmap::CardioHeatmap;
 use crate::components::icons::IconTrash;
 use crate::components::page_header::PageHeader;
-use crate::config::app_path;
+use crate::config::{app_path, nav_opts};
 use crate::dates::{day_head_kicker, day_scope_label, format_ru_day_month, is_iso_date};
 use crate::models::CardioType;
 use crate::state::AppState;
@@ -102,7 +102,7 @@ pub fn CardioPage() -> impl IntoView {
             } else {
                 format!("{}?date={}", app_path("/"), d)
             };
-            nav(&href, Default::default());
+            nav(&href, nav_opts());
         }
     };
 
@@ -116,7 +116,7 @@ pub fn CardioPage() -> impl IntoView {
         } else {
             format!("{}?date={}", app_path("/sport/cardio"), iso)
         };
-        nav_day(&href, Default::default());
+        nav_day(&href, nav_opts());
     });
 
     view! {
@@ -136,7 +136,7 @@ pub fn CardioPage() -> impl IntoView {
                     } else {
                         format!("{}?date={}", app_path("/sport"), d)
                     };
-                    nav_back(&href, Default::default());
+                    nav_back(&href, nav_opts());
                 })
             />
 

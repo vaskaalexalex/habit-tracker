@@ -157,25 +157,31 @@ pub fn Heatmap(
                                 <span class="tabular-nums">{move || format!(" / {}", days_in_year())}</span>
                             </div>
                             <div class="hairline flex items-center rounded-xl bg-(--color-bg-mute) p-0.5 text-[11px]">
-                                <button
-                                    type="button"
-                                    on:click=move |_| year.update(|y| *y = (*y - 1).max(min_year.get()))
-                                    disabled=move || year.get() <= min_year.get()
-                                    class="grid size-6 place-items-center rounded-lg hover:bg-(--color-bg-soft) disabled:opacity-30"
-                                    aria-label="Предыдущий год"
-                                >
-                                    <IconChevronLeft size=12 />
-                                </button>
-                                <span class="min-w-[2.75rem] px-1 text-center font-medium tabular-nums">{move || year.get()}</span>
-                                <button
-                                    type="button"
-                                    on:click=move |_| year.update(|y| *y = (*y + 1).min(current_year))
-                                    disabled=move || year.get() >= current_year
-                                    class="grid size-6 place-items-center rounded-lg hover:bg-(--color-bg-soft) disabled:opacity-30"
-                                    aria-label="Следующий год"
-                                >
-                                    <IconChevronRight size=12 />
-                                </button>
+                                {
+                                    let at_min_year = move || year.get() <= min_year.get();
+                                    let at_max_year = move || year.get() >= current_year;
+                                    view! {
+                                        <button
+                                            type="button"
+                                            on:click=move |_| year.update(|y| *y = (*y - 1).max(min_year.get()))
+                                            disabled=at_min_year
+                                            class="grid size-6 place-items-center rounded-lg hover:bg-(--color-bg-soft) disabled:opacity-30"
+                                            aria-label="Предыдущий год"
+                                        >
+                                            <IconChevronLeft size=12 />
+                                        </button>
+                                        <span class="min-w-[2.75rem] px-1 text-center font-medium tabular-nums">{move || year.get()}</span>
+                                        <button
+                                            type="button"
+                                            on:click=move |_| year.update(|y| *y = (*y + 1).min(current_year))
+                                            disabled=at_max_year
+                                            class="grid size-6 place-items-center rounded-lg hover:bg-(--color-bg-soft) disabled:opacity-30"
+                                            aria-label="Следующий год"
+                                        >
+                                            <IconChevronRight size=12 />
+                                        </button>
+                                    }
+                                }
                             </div>
                         </div>
                     }.into_any()
