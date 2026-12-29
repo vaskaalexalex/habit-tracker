@@ -1,6 +1,6 @@
 use leptos::prelude::*;
 use leptos_router::hooks::{use_navigate, use_query_map};
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 use crate::components::heatmap::{CardioHeatmap, StrengthHeatmap};
 use crate::components::icons::{
@@ -11,6 +11,7 @@ use crate::config::app_path;
 use crate::dates::{day_head_kicker, day_scope_label, format_ru_day_month, is_iso_date};
 use crate::models::CardioType;
 use crate::state::AppState;
+use crate::strength_rows::build_rows_from_sets;
 
 fn with_date(base: &str, view_date: &str, today: &str) -> String {
     let path = app_path(base);
@@ -43,16 +44,31 @@ pub fn SportPage() -> impl IntoView {
     let cardio_dist = RwSignal::new(String::new());
     let cardio_note = RwSignal::new(String::new());
 
-    let strength_exercises_count = Memo::new(move |_| {
+    let day_strength_summary = Memo::new(move |_| {
         let d = view_date.get();
-        state
+        let day_sets: Vec<_> = state
             .workout_sets
             .get()
             .into_iter()
             .filter(|s| s.date == d)
-            .map(|s| s.exercise_id)
-            .collect::<HashSet<_>>()
-            .len()
+            .collect();
+        if day_sets.is_empty() {
+            return Vec::<(String, f64, u32)>::new();
+        }
+        let ex_list = state.exercises.get();
+        let ex_names: HashMap<String, String> =
+            ex_list.iter().map(|e| (e.id.clone(), e.name.clone())).collect();
+        build_rows_from_sets(&day_sets, &ex_list)
+            .into_iter()
+            .filter_map(|r| {
+                let id = r.exercise_id?;
+                let name = ex_names
+                    .get(&id)
+                    .cloned()
+                    .unwrap_or_else(|| "Упражнение".to_string());
+                Some((name, r.weight, r.sets))
+            })
+            .collect()
     });
 
     let day_cardio = Memo::new(move |_| {
@@ -70,6 +86,7 @@ pub fn SportPage() -> impl IntoView {
     let nav_back = navigate.clone();
     let nav_strength = navigate.clone();
     let nav_strength_day = navigate.clone();
+    let nav_cardio_day = navigate.clone();
 
     let on_cardio_submit = {
         let nav = navigate.clone();
@@ -175,7 +192,7 @@ pub fn SportPage() -> impl IntoView {
                             <div class="min-w-0 flex-1">
                                 <p class="text-base font-bold text-(--color-fg)">
                                     {move || {
-                                        let n = strength_exercises_count.get();
+                                        let n = day_strength_summary.get().len();
                                         if n > 0 { format!("Открыть силовую · {} упр.", n) } else { "Начать силовую тренировку".to_string() }
                                     }}
                                 </p>
@@ -186,6 +203,39 @@ pub fn SportPage() -> impl IntoView {
                             <IconChevronRight size=18 class="shrink-0 text-(--color-fg-mute)" />
                         </button>
 
+                        {move || {
+                            let items = day_strength_summary.get();
+                            (!items.is_empty()).then(|| view! {
+                                <section class="card-surface flex flex-col gap-2 p-3.5">
+                                    <div class="flex items-center justify-between">
+                                        <h2 class="text-[11px] font-semibold uppercase tracking-[0.08em] text-(--color-fg-mute)">
+                                            {format!("Выполнено · {}", day_scope_label(&view_date.get(), &state.today.get()))}
+                                        </h2>
+                                        <span class="font-mono text-xs text-(--color-fg-mute) tabular-nums">
+                                            {format!("{} упр.", items.len())}
+                                        </span>
+                                    </div>
+                                    <ul class="flex flex-col gap-1.5">
+                                        {items.into_iter().map(|(name, w, sets)| {
+                                            let w_str = if (w.fract()).abs() < 1e-9 {
+                                                format!("{}", w as i64)
+                                            } else {
+                                                format!("{}", w)
+                                            };
+                                            view! {
+                                                <li class="flex items-center justify-between gap-2 rounded-xl bg-(--color-bg-mute) px-3 py-2 text-xs">
+                                                    <span class="truncate font-medium text-(--color-fg)">{name}</span>
+                                                    <span class="shrink-0 font-mono text-(--color-fg-soft) tabular-nums">
+                                                        {format!("{} кг × {}", w_str, sets)}
+                                                    </span>
+                                                </li>
+                                            }
+                                        }).collect_view()}
+                                    </ul>
+                                </section>
+                            })
+                        }}
+
                         <StrengthHeatmap
                             sets=Signal::derive(move || state.workout_sets.get())
                             exercises=Signal::derive(move || state.exercises.get())
@@ -195,6 +245,13 @@ pub fn SportPage() -> impl IntoView {
                 }.into_any()
             } else {
                 let submit_cardio = on_cardio_submit.clone();
+                let open_c_day = {
+                    let nav = nav_cardio_day.clone();
+                    Callback::new(move |iso: String| {
+                        let today = state.today.get_untracked();
+                        nav(&with_date("/sport", &iso, &today), Default::default());
+                    })
+                };
                 view! {
                     <div class="flex flex-col gap-3">
                         <form on:submit=submit_cardio class="card-surface flex flex-col gap-3 p-4">
@@ -318,7 +375,10 @@ pub fn SportPage() -> impl IntoView {
                             })
                         }}
 
-                        <CardioHeatmap items=Signal::derive(move || state.cardio.get()) />
+                        <CardioHeatmap
+                            items=Signal::derive(move || state.cardio.get())
+                            on_day_click=open_c_day
+                        />
                     </div>
                 }.into_any()
             }}

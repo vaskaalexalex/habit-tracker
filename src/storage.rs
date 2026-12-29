@@ -61,7 +61,8 @@ pub async fn get_all<T: DeserializeOwned>(store_name: &str) -> Result<Vec<T>, St
         .get_all(None, None)
         .await
         .map_err(|e| format!("{:?}", e))?;
-    let _ = tx.done().await;
+    drop(tx);
+    db.close();
     let mut out = Vec::with_capacity(entries.len());
     for js_val in entries {
         if let Ok(item) = serde_wasm_bindgen::from_value::<T>(js_val) {
@@ -82,7 +83,8 @@ pub async fn put_one<T: Serialize>(store_name: &str, item: &T) -> Result<(), Str
         .put(&js_val, None)
         .await
         .map_err(|e| format!("{:?}", e))?;
-    tx.done().await.map_err(|e| format!("{:?}", e))?;
+    drop(tx);
+    db.close();
     Ok(())
 }
 
@@ -102,7 +104,8 @@ pub async fn bulk_put<T: Serialize>(store_name: &str, items: &[T]) -> Result<(),
             .await
             .map_err(|e| format!("{:?}", e))?;
     }
-    tx.done().await.map_err(|e| format!("{:?}", e))?;
+    drop(tx);
+    db.close();
     Ok(())
 }
 
@@ -116,7 +119,8 @@ pub async fn delete_one(store_name: &str, id: &str) -> Result<(), String> {
         .delete(JsValue::from_str(id))
         .await
         .map_err(|e| format!("{:?}", e))?;
-    tx.done().await.map_err(|e| format!("{:?}", e))?;
+    drop(tx);
+    db.close();
     Ok(())
 }
 
@@ -127,7 +131,8 @@ pub async fn clear_store(store_name: &str) -> Result<(), String> {
         .map_err(|e| format!("{:?}", e))?;
     let store = tx.store(store_name).map_err(|e| format!("{:?}", e))?;
     store.clear().await.map_err(|e| format!("{:?}", e))?;
-    tx.done().await.map_err(|e| format!("{:?}", e))?;
+    drop(tx);
+    db.close();
     Ok(())
 }
 
@@ -151,7 +156,8 @@ pub async fn enqueue_sync(table: SyncTable, op: SyncOp, payload: Value) -> Resul
         .add(&js_val, None)
         .await
         .map_err(|e| format!("{:?}", e))?;
-    tx.done().await.map_err(|e| format!("{:?}", e))?;
+    drop(tx);
+    db.close();
     Ok(())
 }
 
@@ -164,7 +170,8 @@ pub async fn pending_sync_count() -> usize {
         return 0;
     };
     let count = store.count(None).await.unwrap_or(0);
-    let _ = tx.done().await;
+    drop(tx);
+    db.close();
     count as usize
 }
 
@@ -199,7 +206,8 @@ async fn delete_sync_id(id: u64) -> Result<(), String> {
         .delete(JsValue::from_f64(id as f64))
         .await
         .map_err(|e| format!("{:?}", e))?;
-    tx.done().await.map_err(|e| format!("{:?}", e))?;
+    drop(tx);
+    db.close();
     Ok(())
 }
 

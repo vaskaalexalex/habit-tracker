@@ -42,17 +42,19 @@ pub fn ProfilePage() -> impl IntoView {
     Effect::new(move |_| {
         if let Some(u) = state.user.get() {
             spawn_local(async move {
-                reminders_on.set(get_reminders_enabled(&u.id).await);
+                let enabled = get_reminders_enabled(&u.id).await;
+                let _ = reminders_on.try_set(enabled);
                 if let Ok(cfg) = fetch_or_create_step_sync("Europe/Moscow").await {
                     if cfg.daily_target > 0 {
                         state.step_target.set(cfg.daily_target);
                     }
-                    step_sync.set(Some(cfg));
+                    let _ = step_sync.try_set(Some(cfg));
                 }
             });
         }
         spawn_local(async move {
-            deployed.set(fetch_deployed_build_meta().await);
+            let meta = fetch_deployed_build_meta().await;
+            let _ = deployed.try_set(meta);
         });
     });
 

@@ -8,5 +8,6 @@ static/fonts/
 .env.*
 !.env.example
 *.log
+*.ipa
 ios/App/App/public/
 ios/App/build/

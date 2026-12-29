@@ -8,19 +8,21 @@ use wasm_bindgen_futures::spawn_local;
 use crate::components::bottom_sheet::BottomSheet;
 use crate::components::heatmap::{HabitHeatmap, JournalHeatmap};
 use crate::components::icons::{
-    IconAlarmClock, IconCheck, IconChevronDown, IconChevronRight, IconFlame, IconPlus,
-    IconSettings,
+    IconAlarmClock, IconCheck, IconChevronDown, IconChevronLeft, IconChevronRight, IconFlame,
+    IconPlus, IconRefresh, IconSettings,
 };
 use crate::config::app_path;
 use crate::dates::{
-    day_head_kicker, format_ru_day_month, is_iso_date, monday_based_dow, parse_iso, shift_days,
+    day_head_kicker, format_month_year_ru, format_ru_day_month, is_iso_date, monday_based_dow,
+    parse_iso, shift_days,
 };
 use crate::deadline::{deadline_label, deadline_state, DeadlineState};
 use crate::models::{CardioType, HabitType, TaskPriority, TaskStatus};
 use crate::state::{AppState, SyncTier};
+use std::collections::HashMap;
 
 const DOW_SHORT: [&str; 7] = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
-const WEEKS_COUNT: i64 = 12;
+const WEEKS_COUNT: i64 = 26;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum ActiveSheet {
@@ -103,8 +105,9 @@ pub fn HomePage() -> impl IntoView {
 
     let sheet = RwSignal::new(ActiveSheet::None);
     let cal_open = RwSignal::new(false);
-    let week_scrolled_away = RwSignal::new(false);
+    let visible_week_idx = RwSignal::new((WEEKS_COUNT - 1) as usize);
     let week_strip_ref = NodeRef::<leptos::html::Div>::new();
+    let initial_scroll_done = RwSignal::new(false);
     let quick_input = RwSignal::new(String::new());
     let steps_input = RwSignal::new(String::new());
 
@@ -116,28 +119,62 @@ pub fn HomePage() -> impl IntoView {
     let journal_save_gen = RwSignal::new(0u64);
     let new_sub_title = RwSignal::new(String::new());
 
-    let view_date = Memo::new(move |_| {
+    let resolve_url_date = move || {
         let today = state.today.get();
         if let Some(p) = params.read().get("date") {
-            if is_iso_date(&p) {
+            if is_iso_date(&p) && p <= today {
                 return p;
             }
         }
         if let Some(q) = query.read().get("date") {
-            if is_iso_date(&q) {
+            if is_iso_date(&q) && q <= today {
                 return q;
             }
         }
         today
-    });
+    };
+
+    let selected_date = RwSignal::new(resolve_url_date());
 
     Effect::new(move |_| {
-        let _ = state.today.get();
+        let url_date = resolve_url_date();
+        if url_date != selected_date.get_untracked() {
+            selected_date.set(url_date);
+        }
+    });
+
+    let view_date = Memo::new(move |_| selected_date.get());
+    let week_pages = Memo::new(move |_| build_week_pages(&state.today.get()));
+    let week_scrolled_away = Memo::new(move |_| visible_week_idx.get() < (WEEKS_COUNT - 1) as usize);
+
+    let scroll_to_week = move |idx: usize| {
+        let clamped = idx.min((WEEKS_COUNT - 1) as usize);
+        let _ = visible_week_idx.try_set(clamped);
+        if let Some(el) = week_strip_ref.try_get_untracked().flatten() {
+            let page_w = el.client_width().max(1);
+            el.set_scroll_left((clamped as i32) * page_w);
+        }
+    };
+
+    Effect::new(move |_| {
+        let _ = week_pages.get();
+        let target_date = selected_date.get_untracked();
+        let pages = week_pages.get_untracked();
+        let target_idx = pages
+            .iter()
+            .position(|days| days.iter().any(|d| d == &target_date))
+            .unwrap_or((WEEKS_COUNT - 1) as usize);
+        let already = initial_scroll_done.get_untracked();
+        if already {
+            return;
+        }
         spawn_local(async move {
-            TimeoutFuture::new(30).await;
-            if let Some(el) = week_strip_ref.get_untracked() {
-                let max_scroll = el.scroll_width() - el.client_width();
-                el.set_scroll_left(max_scroll.max(0));
+            TimeoutFuture::new(35).await;
+            if let Some(Some(el)) = week_strip_ref.try_get_untracked() {
+                let page_w = el.client_width().max(1);
+                el.set_scroll_left((target_idx as i32) * page_w);
+                let _ = visible_week_idx.try_set(target_idx);
+                let _ = initial_scroll_done.try_set(true);
             }
         });
     });
@@ -175,12 +212,12 @@ pub fn HomePage() -> impl IntoView {
         let d = view_date.get_untracked();
         spawn_local(async move {
             TimeoutFuture::new(700).await;
-            if journal_save_gen.get_untracked() != next_gen {
+            if journal_save_gen.try_get_untracked() != Some(next_gen) {
                 return;
             }
-            let text = journal_text.get_untracked();
-            let mood = if mood_touched.get_untracked() {
-                Some(mood_val.get_untracked())
+            let text = journal_text.try_get_untracked().unwrap_or_default();
+            let mood = if mood_touched.try_get_untracked().unwrap_or(false) {
+                mood_val.try_get_untracked()
             } else {
                 None
             };
@@ -189,7 +226,7 @@ pub fn HomePage() -> impl IntoView {
             } else {
                 state.upsert_journal(d, text, mood);
             }
-            journal_status.set("Сохранено".to_string());
+            let _ = journal_status.try_set("Сохранено".to_string());
         });
     };
 
@@ -199,6 +236,8 @@ pub fn HomePage() -> impl IntoView {
         let d = view_date.get();
         let habits = state.habits.get();
         let journal = state.journal.get();
+        let has_workout_data = state.workout_sets.get().iter().any(|s| s.date == d)
+            || state.cardio.get().iter().any(|c| c.date == d);
         let mut set = HashSet::new();
         for h in HabitType::ORDER {
             let has_habit = habits.iter().any(|c| c.habit_type == h && c.date == d);
@@ -211,6 +250,10 @@ pub fn HomePage() -> impl IntoView {
                 if has_habit && has_text {
                     set.insert(h);
                 }
+            } else if h == HabitType::Sport {
+                if has_habit || has_workout_data {
+                    set.insert(h);
+                }
             } else if has_habit {
                 set.insert(h);
             }
@@ -218,24 +261,38 @@ pub fn HomePage() -> impl IntoView {
         set
     });
 
-    let week_pages = Memo::new(move |_| build_week_pages(&state.today.get()));
     let recent_7_days = Memo::new(move |_| {
-        let today = state.today.get();
-        (-6..=0).map(|delta| shift_days(&today, delta)).collect::<Vec<_>>()
+        let d = view_date.get();
+        (-6..=0).map(|delta| shift_days(&d, delta)).collect::<Vec<_>>()
     });
 
     let momentum = Memo::new(move |_| state.week_momentum(&view_date.get()));
 
-    let day_strength_count = Memo::new(move |_| {
+    let day_strength_names = Memo::new(move |_| {
         let d = view_date.get();
-        state
+        let sets: Vec<_> = state
             .workout_sets
             .get()
             .into_iter()
             .filter(|s| s.date == d)
-            .map(|s| s.exercise_id)
-            .collect::<HashSet<_>>()
-            .len()
+            .collect();
+        let total_sets = sets.len();
+        let ex_map: HashMap<String, String> = state
+            .exercises
+            .get()
+            .into_iter()
+            .map(|e| (e.id, e.name))
+            .collect();
+        let mut seen = HashSet::new();
+        let mut names = Vec::new();
+        for s in sets {
+            if seen.insert(s.exercise_id.clone()) {
+                if let Some(name) = ex_map.get(&s.exercise_id) {
+                    names.push(name.clone());
+                }
+            }
+        }
+        (seen.len(), total_sets, names)
     });
 
     let day_cardio = Memo::new(move |_| {
@@ -276,6 +333,15 @@ pub fn HomePage() -> impl IntoView {
             let today = state.today.get_untracked();
             if date > today {
                 return;
+            }
+            selected_date.set(date.clone());
+            cal_open.set(false);
+            sheet.set(ActiveSheet::None);
+            let pages = week_pages.get_untracked();
+            if let Some(idx) = pages.iter().position(|days| days.iter().any(|d| d == &date)) {
+                if idx != visible_week_idx.get_untracked() {
+                    scroll_to_week(idx);
+                }
             }
             let href = with_date_query("/", &date, &today);
             nav(&href, Default::default());
@@ -321,11 +387,9 @@ pub fn HomePage() -> impl IntoView {
     let go_today = {
         let nav = navigate.clone();
         move |_| {
-            if let Some(el) = week_strip_ref.get_untracked() {
-                let max_scroll = (el.scroll_width() - el.client_width()).max(0);
-                el.set_scroll_left(max_scroll);
-            }
-            week_scrolled_away.set(false);
+            let today = state.today.get_untracked();
+            selected_date.set(today);
+            scroll_to_week((WEEKS_COUNT - 1) as usize);
             nav(&app_path("/"), Default::default());
         }
     };
@@ -372,7 +436,27 @@ pub fn HomePage() -> impl IntoView {
         SyncTier::Green => "bg-(--color-fg)",
     };
 
+    let visible_week_label = Memo::new(move |_| {
+        let pages = week_pages.get();
+        let idx = visible_week_idx.get().min(pages.len().saturating_sub(1));
+        let Some(days) = pages.get(idx) else {
+            return String::new();
+        };
+        let first = days.first().and_then(|s| parse_iso(s));
+        let last = days.last().and_then(|s| parse_iso(s));
+        match (first, last) {
+            (Some(a), Some(b)) if a.month() == b.month() => format_month_year_ru(a.year(), a.month()),
+            (Some(a), Some(b)) => format!(
+                "{} — {}",
+                format_month_year_ru(a.year(), a.month()),
+                format_month_year_ru(b.year(), b.month())
+            ),
+            _ => String::new(),
+        }
+    });
+
     let open_sport_card = open_sport.clone();
+    let open_sport_btn = open_sport.clone();
     let open_sport_sheet = open_sport.clone();
     let open_cardio_btn = open_cardio_page.clone();
     let open_cardio_sheet = open_cardio_page.clone();
@@ -383,7 +467,7 @@ pub fn HomePage() -> impl IntoView {
 
     view! {
         <div class="page-shell page-enter pb-fab">
-            <header class="page-head flex items-center justify-between gap-3">
+            <header class="page-head flex items-center justify-between gap-2">
                 <div class="min-w-0 flex-1">
                     <p class="page-kicker">
                         {move || day_head_kicker(&view_date.get(), &state.today.get())}
@@ -392,7 +476,7 @@ pub fn HomePage() -> impl IntoView {
                         {move || format_ru_day_month(&view_date.get())}
                     </h1>
                 </div>
-                <div class="flex shrink-0 items-center gap-2">
+                <div class="flex shrink-0 items-center gap-1.5">
                     {move || (!viewing_today.get() || week_scrolled_away.get()).then(|| {
                         let go = go_today.clone();
                         view! {
@@ -407,63 +491,118 @@ pub fn HomePage() -> impl IntoView {
                     })}
                     <button
                         type="button"
-                        on:click=open_profile
+                        on:click=move |_| state.manual_sync()
                         class="pressable-sm head-pill relative grid size-10 place-items-center rounded-xl text-(--color-fg)"
-                        aria-label="Настройки"
+                        aria-label="Синхронизировать"
                     >
                         <span class=move || format!(
                             "absolute right-1.5 top-1.5 size-2 rounded-full ring-2 ring-(--color-bg-soft) {}",
                             sync_dot()
                         )></span>
+                        <span class=move || if state.syncing.get() { "inline-block animate-spin" } else { "inline-block" }>
+                            <IconRefresh size=16 />
+                        </span>
+                    </button>
+                    <button
+                        type="button"
+                        on:click=open_profile
+                        class="pressable-sm head-pill grid size-10 place-items-center rounded-xl text-(--color-fg)"
+                        aria-label="Настройки"
+                    >
                         <IconSettings size=18 />
                     </button>
                 </div>
             </header>
 
             <section class="flex flex-col gap-1.5" aria-label="Календарь по неделям">
+                <div class="flex items-center justify-between gap-2 px-0.5">
+                    <span class="text-xs font-semibold text-(--color-fg-soft)">
+                        {move || visible_week_label.get()}
+                    </span>
+                    <div class="flex items-center gap-1">
+                        <button
+                            type="button"
+                            disabled=move || visible_week_idx.get() == 0
+                            on:click=move |_| {
+                                let cur = visible_week_idx.get_untracked();
+                                if cur > 0 {
+                                    scroll_to_week(cur - 1);
+                                }
+                            }
+                            class="pressable-sm grid size-7 place-items-center rounded-lg text-(--color-fg-mute) hover:bg-(--color-bg-soft) hover:text-(--color-fg) disabled:opacity-25"
+                            aria-label="Предыдущая неделя"
+                        >
+                            <IconChevronLeft size=15 />
+                        </button>
+                        <button
+                            type="button"
+                            disabled=move || visible_week_idx.get() >= (WEEKS_COUNT - 1) as usize
+                            on:click=move |_| {
+                                let cur = visible_week_idx.get_untracked();
+                                if cur + 1 < WEEKS_COUNT as usize {
+                                    scroll_to_week(cur + 1);
+                                }
+                            }
+                            class="pressable-sm grid size-7 place-items-center rounded-lg text-(--color-fg-mute) hover:bg-(--color-bg-soft) hover:text-(--color-fg) disabled:opacity-25"
+                            aria-label="Следующая неделя"
+                        >
+                            <IconChevronRight size=15 />
+                        </button>
+                    </div>
+                </div>
+
                 <div
                     node_ref=week_strip_ref
                     class="week-strip"
                     on:scroll=move |_| {
-                        if let Some(el) = week_strip_ref.get_untracked() {
-                            let max_scroll = (el.scroll_width() - el.client_width()).max(0);
-                            week_scrolled_away.set(max_scroll - el.scroll_left() > 24);
+                        if let Some(Some(el)) = week_strip_ref.try_get_untracked() {
+                            let page_w = el.client_width().max(1);
+                            let idx = ((el.scroll_left() as f64 / page_w as f64).round() as usize)
+                                .min((WEEKS_COUNT - 1) as usize);
+                            if idx != visible_week_idx.get_untracked() {
+                                visible_week_idx.set(idx);
+                            }
                         }
                     }
                 >
                     {move || {
                         let today = state.today.get();
-                        let active = view_date.get();
-                        let all_habits = state.habits.get();
                         week_pages.get().into_iter().map(|days| {
+                            let today_w = today.clone();
                             view! {
                                 <div class="week-page">
                                     {days.into_iter().map(|iso| {
                                         let parsed = parse_iso(&iso);
                                         let dow = parsed.map(|d| DOW_SHORT[monday_based_dow(d)]).unwrap_or("");
                                         let day_num = parsed.map(|d| d.day()).unwrap_or(1);
-                                        let is_active = iso == active;
-                                        let is_today = iso == today;
-                                        let is_future = iso > today;
+                                        let is_today = iso == today_w;
+                                        let is_future = iso > today_w;
                                         let iso_click = iso.clone();
-                                        let dots: Vec<(HabitType, bool)> = HabitType::ORDER
-                                            .into_iter()
-                                            .map(|h| (h, all_habits.iter().any(|c| c.date == iso && c.habit_type == h)))
-                                            .collect();
+                                        let iso_cls = iso.clone();
+                                        let iso_aria = iso.clone();
+                                        let iso_dots = iso.clone();
                                         view! {
                                             <button
                                                 type="button"
                                                 disabled=is_future
                                                 on:click=move |_| open_day.run(iso_click.clone())
-                                                aria-pressed=if is_active { "true" } else { "false" }
-                                                class=format!(
-                                                    "pressable-sm flex min-h-[3.75rem] flex-col items-center justify-center gap-1 rounded-xl border transition-colors disabled:opacity-30 {}",
-                                                    if is_active {
-                                                        "border-(--color-border-strong) bg-(--color-bg-soft)"
-                                                    } else {
-                                                        "border-transparent bg-transparent"
-                                                    }
-                                                )
+                                                aria-pressed=move || if view_date.get() == iso_aria { "true" } else { "false" }
+                                                class=move || {
+                                                    let is_active = view_date.get() == iso_cls;
+                                                    let has_any = state.habits.with(|h| h.iter().any(|c| c.date == iso_cls))
+                                                        || state.workout_sets.with(|w| w.iter().any(|s| s.date == iso_cls))
+                                                        || state.cardio.with(|c| c.iter().any(|x| x.date == iso_cls));
+                                                    format!(
+                                                        "pressable-sm flex min-h-[4rem] flex-col items-center justify-center gap-1 rounded-xl border transition-colors disabled:opacity-25 {}",
+                                                        if is_active {
+                                                            "border-(--color-accent) bg-(--color-bg-soft)"
+                                                        } else if has_any {
+                                                            "border-(--color-border) bg-(--color-bg-soft)/60"
+                                                        } else {
+                                                            "border-transparent bg-transparent"
+                                                        }
+                                                    )
+                                                }
                                             >
                                                 <span class="text-[10px] font-medium text-(--color-fg-mute)">{dow}</span>
                                                 <span class=format!(
@@ -473,16 +612,25 @@ pub fn HomePage() -> impl IntoView {
                                                     {day_num}
                                                 </span>
                                                 <span class="flex items-center gap-0.5" aria-hidden="true">
-                                                    {dots.into_iter().map(|(h, on)| view! {
-                                                        <span
-                                                            class="size-1 rounded-full"
-                                                            style=if on {
-                                                                format!("background:{};", h.color_var())
-                                                            } else {
-                                                                "background:var(--color-bg-elev);".to_string()
+                                                    {move || {
+                                                        let all_h = state.habits.get();
+                                                        let has_w = state.workout_sets.with(|w| w.iter().any(|s| s.date == iso_dots))
+                                                            || state.cardio.with(|c| c.iter().any(|x| x.date == iso_dots));
+                                                        HabitType::ORDER.into_iter().map(|h| {
+                                                            let on = all_h.iter().any(|c| c.date == iso_dots && c.habit_type == h)
+                                                                || (h == HabitType::Sport && has_w);
+                                                            view! {
+                                                                <span
+                                                                    class="size-1.5 rounded-full"
+                                                                    style=if on {
+                                                                        format!("background:{};", h.color_var())
+                                                                    } else {
+                                                                        "background:var(--color-bg-elev);".to_string()
+                                                                    }
+                                                                ></span>
                                                             }
-                                                        ></span>
-                                                    }).collect_view()}
+                                                        }).collect_view()
+                                                    }}
                                                 </span>
                                             </button>
                                         }
@@ -625,7 +773,10 @@ pub fn HomePage() -> impl IntoView {
                                     {move || {
                                         let all_h = state.habits.get();
                                         recent_7_days.get().into_iter().map(|d| {
-                                            let on = all_h.iter().any(|c| c.date == d && c.habit_type == habit);
+                                            let on = all_h.iter().any(|c| c.date == d && c.habit_type == habit)
+                                                || (habit == HabitType::Sport
+                                                    && (state.workout_sets.with(|w| w.iter().any(|s| s.date == d))
+                                                        || state.cardio.with(|c| c.iter().any(|x| x.date == d))));
                                             view! {
                                                 <span
                                                     class="size-1.5 rounded-[2px]"
@@ -666,47 +817,72 @@ pub fn HomePage() -> impl IntoView {
                 </div>
             </section>
 
-            <section class="card-surface flex flex-col gap-2.5 p-3.5" aria-label="Тренировка">
-                <div class="flex items-center justify-between gap-2">
-                    <button
-                        type="button"
-                        on:click=move |_| open_sport_card()
-                        class="pressable flex min-w-0 flex-1 flex-col gap-1 text-left"
-                    >
-                        <span class="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-(--color-fg-mute)">
-                            "Тренировка"
-                            <IconChevronRight size=13 class="text-(--color-accent-text)" />
-                        </span>
-                        <span class="truncate text-sm font-semibold text-(--color-fg)">
-                            {move || {
-                                let sc = day_strength_count.get();
-                                let cc = day_cardio.get().len();
-                                match (sc, cc) {
-                                    (0, 0) => "Добавить силовую или кардио".to_string(),
-                                    (s, 0) => format!("Силовая · {} упр.", s),
-                                    (0, c) => format!("Кардио · {}", c),
-                                    (s, c) => format!("Силовая ({}) + Кардио ({})", s, c),
-                                }
-                            }}
-                        </span>
-                        <span class="truncate text-xs text-(--color-fg-mute)">
-                            {move || {
-                                let list = day_cardio.get();
-                                if list.is_empty() {
-                                    "Нажми на карточку, чтобы открыть тренировку".to_string()
-                                } else {
+            <section class="card-surface flex flex-col gap-3 p-3.5" aria-label="Тренировка">
+                <button
+                    type="button"
+                    on:click=move |_| open_sport_card()
+                    class="pressable flex w-full flex-col gap-1 text-left"
+                >
+                    <span class="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-(--color-fg-mute)">
+                        "Тренировка"
+                        <IconChevronRight size=13 class="text-(--color-accent-text)" />
+                    </span>
+                    <span class="truncate text-sm font-semibold text-(--color-fg)">
+                        {move || {
+                            let (sc, total_sets, _) = day_strength_names.get();
+                            let cc = day_cardio.get().len();
+                            match (sc, cc) {
+                                (0, 0) => "Тренировка не записана".to_string(),
+                                (s, 0) => format!("Силовая · {} упр. · {} подх.", s, total_sets),
+                                (0, c) => format!("Кардио · {}", c),
+                                (s, c) => format!("Силовая ({}) + Кардио ({})", s, c),
+                            }
+                        }}
+                    </span>
+                    <span class="truncate text-xs text-(--color-fg-mute)">
+                        {move || {
+                            let (_, _, names) = day_strength_names.get();
+                            let list = day_cardio.get();
+                            let mut parts = Vec::new();
+                            if !names.is_empty() {
+                                parts.push(names.into_iter().take(3).collect::<Vec<_>>().join(", "));
+                            }
+                            if !list.is_empty() {
+                                parts.push(
                                     list.iter()
                                         .map(|c| format!("{} {}м", c.kind.label(), c.duration_min))
                                         .collect::<Vec<_>>()
                                         .join(" · ")
-                                }
-                            }}
-                        </span>
+                                );
+                            }
+                            if parts.is_empty() {
+                                "Открой, чтобы посмотреть или записать силовую и кардио".to_string()
+                            } else {
+                                parts.join(" · ")
+                            }
+                        }}
+                    </span>
+                </button>
+                <div class="flex items-center gap-2">
+                    <button
+                        type="button"
+                        on:click=move |_| open_sport_btn()
+                        class="pressable-sm flex-1 rounded-xl bg-(--color-accent) px-3.5 py-2.5 text-center text-xs font-bold text-(--color-accent-ink)"
+                    >
+                        {move || {
+                            let (sc, _, _) = day_strength_names.get();
+                            let cc = day_cardio.get().len();
+                            if sc > 0 || cc > 0 {
+                                "Открыть тренировку"
+                            } else {
+                                "Добавить тренировку"
+                            }
+                        }}
                     </button>
                     <button
                         type="button"
                         on:click=move |_| open_cardio_btn()
-                        class="pressable-sm hairline shrink-0 rounded-xl bg-(--color-bg-mute) px-3 py-2 text-xs font-semibold text-(--color-fg)"
+                        class="pressable-sm hairline shrink-0 rounded-xl bg-(--color-bg-mute) px-3.5 py-2.5 text-xs font-semibold text-(--color-fg)"
                     >
                         "+ Кардио"
                     </button>

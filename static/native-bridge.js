@@ -1,4 +1,11 @@
 (() => {
+  function toLocalIso(d) {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
   async function syncNativeSteps() {
     const cap = window.Capacitor;
     if (!cap || !cap.isNativePlatform || !cap.isNativePlatform()) return;
@@ -9,8 +16,8 @@
       if (!avail || !avail.available) return;
       await health.requestAuthorization({ read: ['steps'], write: [] });
       const now = new Date();
-      const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
-      let total = 0;
+      const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6, 0, 0, 0, 0);
+      const byDay = new Map();
       if (typeof health.queryAggregated === 'function') {
         const res = await health.queryAggregated({
           dataType: 'steps',
@@ -20,7 +27,11 @@
         });
         const buckets = (res && (res.result || res.samples)) || [];
         for (const b of buckets) {
-          total += Number(b.value || 0);
+          const val = Number(b.value || 0);
+          if (val <= 0) continue;
+          const rawDate = b.startDate || b.date || b.endDate;
+          const key = rawDate ? toLocalIso(new Date(rawDate)) : toLocalIso(now);
+          byDay.set(key, (byDay.get(key) || 0) + val);
         }
       } else if (typeof health.readSamples === 'function') {
         const res = await health.readSamples({
@@ -30,14 +41,26 @@
         });
         const samples = (res && res.samples) || [];
         for (const s of samples) {
-          total += Number(s.value || 0);
+          const val = Number(s.value || 0);
+          if (val <= 0) continue;
+          const rawDate = s.startDate || s.endDate;
+          const key = rawDate ? toLocalIso(new Date(rawDate)) : toLocalIso(now);
+          byDay.set(key, (byDay.get(key) || 0) + val);
         }
       }
-      if (total > 0) {
-        window.dispatchEvent(new CustomEvent('habit-native-steps', { detail: { steps: Math.round(total) } }));
+      const days = [];
+      for (const [date, steps] of byDay.entries()) {
+        days.push({ date, steps: Math.round(steps) });
+      }
+      if (days.length > 0) {
+        const todayIso = toLocalIso(now);
+        const todaySteps = Math.round(byDay.get(todayIso) || 0);
+        window.dispatchEvent(new CustomEvent('habit-native-steps', { detail: { steps: todaySteps, days } }));
       }
     } catch {}
   }
+
+  window.syncHabitNativeSteps = syncNativeSteps;
 
   window.addEventListener('load', () => {
     setTimeout(syncNativeSteps, 1200);

@@ -3,6 +3,7 @@ use leptos::prelude::*;
 use serde_json::json;
 use std::collections::HashSet;
 use uuid::Uuid;
+use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::spawn_local;
 
 use crate::config::{is_supabase_configured, PROFILE_NAME_KEY, THEME_STORAGE_KEY};
@@ -192,6 +193,8 @@ impl AppState {
             }));
         }
 
+        state.booted.set(true);
+
         spawn_local(async move {
             let _ = request_persistent_storage().await;
         });
@@ -200,8 +203,9 @@ impl AppState {
             if let Some(u) = state.user.get_untracked() {
                 state.hydrate_local(&u.id).await;
             }
-            state.booted.set(true);
+        });
 
+        spawn_local(async move {
             if let Some(persisted) = read_persisted_session() {
                 if !is_access_token_valid(&persisted.access_token) {
                     if let Some(refreshed) = ensure_fresh_session().await {
@@ -231,11 +235,35 @@ impl AppState {
         let uid = user.id.clone();
         self.user.set(Some(user));
         self.hydrate_local(&uid).await;
+        self.syncing.set(true);
         let state = *self;
         spawn_local(async move {
             state.refresh_remote(&uid).await;
         });
         Ok(())
+    }
+
+    pub fn manual_sync(&self) {
+        if !is_online() {
+            self.online.set(false);
+            self.toast_err("Нет связи с сервером");
+            return;
+        }
+        let Some(u) = self.user.get_untracked() else {
+            return;
+        };
+        if let Some(win) = web_sys::window() {
+            if let Ok(func) = js_sys::Reflect::get(&win, &"syncHabitNativeSteps".into()) {
+                if let Some(f) = func.dyn_ref::<js_sys::Function>() {
+                    let _ = f.call0(&win);
+                }
+            }
+        }
+        let state = *self;
+        spawn_local(async move {
+            state.refresh_remote(&u.id).await;
+            state.toast_ok("Данные синхронизированы");
+        });
     }
 
     pub fn sign_out(&self) {
@@ -261,19 +289,18 @@ impl AppState {
 
     pub async fn hydrate_local(&self, user_id: &str) {
         let today = self.today.get_untracked();
-        let (from6, to6) = last_n_months_range(6, &today);
         let (from12, to12) = last_n_months_range(12, &today);
 
         let all_habits: Vec<HabitCompletion> = get_all("habit_completions").await.unwrap_or_default();
         let habits: Vec<HabitCompletion> = all_habits
             .into_iter()
-            .filter(|h| h.user_id == user_id && h.date >= from6 && h.date <= to6)
+            .filter(|h| h.user_id == user_id && h.date >= from12 && h.date <= to12)
             .collect();
 
         let all_steps: Vec<DailySteps> = get_all("daily_steps").await.unwrap_or_default();
         let steps: Vec<DailySteps> = all_steps
             .into_iter()
-            .filter(|s| s.user_id == user_id && s.date >= from6 && s.date <= to6)
+            .filter(|s| s.user_id == user_id && s.date >= from12 && s.date <= to12)
             .collect();
         if let Some(latest) = steps.first() {
             if latest.target > 0 {
@@ -286,13 +313,13 @@ impl AppState {
         let all_sets: Vec<WorkoutSet> = get_all("workout_sets").await.unwrap_or_default();
         let sets: Vec<WorkoutSet> = all_sets
             .into_iter()
-            .filter(|s| s.user_id == user_id && s.date >= from6 && s.date <= to6)
+            .filter(|s| s.user_id == user_id && s.date >= from12 && s.date <= to12)
             .collect();
 
         let all_cardio: Vec<CardioWorkout> = get_all("cardio_workouts").await.unwrap_or_default();
         let mut cardio: Vec<CardioWorkout> = all_cardio
             .into_iter()
-            .filter(|c| c.user_id == user_id && c.date >= from6 && c.date <= to6)
+            .filter(|c| c.user_id == user_id && c.date >= from12 && c.date <= to12)
             .collect();
         cardio.sort_by(|a, b| b.date.cmp(&a.date));
 
@@ -347,7 +374,6 @@ impl AppState {
         self.pending_sync.set(pending_sync_count().await);
 
         let today = self.today.get_untracked();
-        let (from6, to6) = last_n_months_range(6, &today);
         let (from12, to12) = last_n_months_range(12, &today);
 
         if let Ok(Some(prof)) = fetch_user_profile(user_id).await {
@@ -360,8 +386,7 @@ impl AppState {
             }
         }
 
-        if let Ok(remote_h) = fetch_habit_completions_range(user_id, &from6, &to6).await {
-            let _ = bulk_put("habit_completions", &remote_h).await;
+        if let Ok(remote_h) = fetch_habit_completions_range(user_id, &from12, &to12).await {
             let local = self.habits.get_untracked();
             let merged = merge_by_key(
                 &local,
@@ -370,10 +395,10 @@ impl AppState {
                 |_, r| r.clone(),
             );
             self.habits.set(merged);
+            let _ = bulk_put("habit_completions", &remote_h).await;
         }
 
-        if let Ok(remote_st) = fetch_daily_steps_range(user_id, &from6, &to6).await {
-            let _ = bulk_put("daily_steps", &remote_st).await;
+        if let Ok(remote_st) = fetch_daily_steps_range(user_id, &from12, &to12).await {
             let local = self.daily_steps.get_untracked();
             let mut merged = merge_by_key(
                 &local,
@@ -388,35 +413,35 @@ impl AppState {
                 }
             }
             self.daily_steps.set(merged);
+            let _ = bulk_put("daily_steps", &remote_st).await;
         }
 
         if let Ok(remote_ex) = fetch_exercises().await {
+            self.exercises.set(remote_ex.clone());
             let _ = clear_store("exercises").await;
             let _ = bulk_put("exercises", &remote_ex).await;
-            self.exercises.set(remote_ex);
         }
 
-        if let Ok(remote_sets) = fetch_workout_sets(user_id, &from6, &to6).await {
-            let _ = bulk_put("workout_sets", &remote_sets).await;
+        if let Ok(remote_sets) = fetch_workout_sets(user_id, &from12, &to12).await {
             if has_pending_sync(SyncTable::WorkoutSets).await {
                 let local = self.workout_sets.get_untracked();
                 let merged = merge_by_key(&local, &remote_sets, |s| s.id.clone(), |_, r| r.clone());
                 self.workout_sets.set(merged);
             } else {
-                self.workout_sets.set(remote_sets);
+                self.workout_sets.set(remote_sets.clone());
             }
+            let _ = bulk_put("workout_sets", &remote_sets).await;
         }
 
-        if let Ok(remote_c) = fetch_cardio(user_id, &from6, &to6).await {
-            let _ = bulk_put("cardio_workouts", &remote_c).await;
+        if let Ok(remote_c) = fetch_cardio(user_id, &from12, &to12).await {
             let local = self.cardio.get_untracked();
             let mut merged = merge_by_key(&local, &remote_c, |c| c.id.clone(), |_, r| r.clone());
             merged.sort_by(|a, b| b.date.cmp(&a.date));
             self.cardio.set(merged);
+            let _ = bulk_put("cardio_workouts", &remote_c).await;
         }
 
         if let Ok(remote_j) = fetch_journal(user_id, &from12, &to12).await {
-            let _ = bulk_put("journal_entries", &remote_j).await;
             let mut merged = if has_pending_sync(SyncTable::JournalEntries).await {
                 let local = self.journal.get_untracked();
                 merge_by_key(
@@ -426,21 +451,21 @@ impl AppState {
                     |l, r| if l.updated_at > r.updated_at { l.clone() } else { r.clone() },
                 )
             } else {
-                remote_j
+                remote_j.clone()
             };
             merged.sort_by(|a, b| b.date.cmp(&a.date));
             self.journal.set(merged);
+            let _ = bulk_put("journal_entries", &remote_j).await;
         }
 
         if let Ok(remote_lists) = fetch_task_lists(user_id).await {
-            let _ = bulk_put("task_lists", &remote_lists).await;
             let local = self.task_lists.get_untracked();
             let merged = merge_by_key(&local, &remote_lists, |l| l.id.clone(), |_, r| r.clone());
             self.task_lists.set(merged);
+            let _ = bulk_put("task_lists", &remote_lists).await;
         }
 
         if let Ok(remote_tasks) = fetch_tasks(user_id).await {
-            let _ = bulk_put("tasks", &remote_tasks).await;
             let local = self.tasks.get_untracked();
             let merged = merge_by_key(
                 &local,
@@ -449,13 +474,14 @@ impl AppState {
                 |l, r| if l.updated_at > r.updated_at { l.clone() } else { r.clone() },
             );
             self.tasks.set(merged);
+            let _ = bulk_put("tasks", &remote_tasks).await;
         }
 
         if let Ok(remote_subs) = fetch_subtasks(user_id).await {
-            let _ = bulk_put("task_subtasks", &remote_subs).await;
             let local = self.subtasks.get_untracked();
             let merged = merge_by_key(&local, &remote_subs, |s| s.id.clone(), |_, r| r.clone());
             self.subtasks.set(merged);
+            let _ = bulk_put("task_subtasks", &remote_subs).await;
         }
 
         self.pending_sync.set(pending_sync_count().await);

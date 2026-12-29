@@ -33,16 +33,19 @@ fn AuthGuardShell() -> impl IntoView {
     let auth_prefix = app_path("/auth");
     let home_path = app_path("/");
 
+    let login_path_eff = login_path.clone();
+    let auth_prefix_eff = auth_prefix.clone();
+
     Effect::new(move |_| {
         if !state.booted.get() {
             return;
         }
         let path = location.pathname.get();
-        let is_auth = path.starts_with(&login_path) || path.starts_with(&auth_prefix);
+        let is_auth = path.starts_with(&login_path_eff) || path.starts_with(&auth_prefix_eff);
         let has_user = state.user.get().is_some();
         if !has_user && !is_auth {
-            navigate(&login_path, Default::default());
-        } else if has_user && path.starts_with(&login_path) {
+            navigate(&login_path_eff, Default::default());
+        } else if has_user && path.starts_with(&login_path_eff) {
             navigate(&home_path, Default::default());
         }
     });
@@ -55,10 +58,18 @@ fn AuthGuardShell() -> impl IntoView {
                 </div>
             })}
             <main class="flex flex-1 flex-col">
-                {move || if state.booted.get() {
-                    view! { <leptos_router::nested_router::Outlet /> }.into_any()
-                } else {
-                    view! { <div class="min-h-dvh flex-1 bg-(--color-bg)"></div> }.into_any()
+                {move || {
+                    if !state.booted.get() {
+                        return view! { <div class="min-h-dvh flex-1 bg-(--color-bg)"></div> }.into_any();
+                    }
+                    let path = location.pathname.get();
+                    let is_auth = path.starts_with(&login_path) || path.starts_with(&auth_prefix);
+                    let has_user = state.user.get().is_some();
+                    if !has_user && !is_auth {
+                        view! { <div class="min-h-dvh flex-1 bg-(--color-bg)"></div> }.into_any()
+                    } else {
+                        view! { <leptos_router::nested_router::Outlet /> }.into_any()
+                    }
                 }}
             </main>
         </div>
@@ -95,16 +106,39 @@ pub fn App() -> impl IntoView {
 
     if let Some(win) = web_sys::window() {
         let cb = Closure::<dyn FnMut(web_sys::Event)>::new(move |ev: web_sys::Event| {
-            if let Ok(detail) = js_sys::Reflect::get(&ev, &"detail".into()) {
-                if let Ok(steps_val) = js_sys::Reflect::get(&detail, &"steps".into()) {
-                    if let Some(n) = steps_val.as_f64() {
-                        let steps = n.max(0.0).round() as u32;
-                        let today = state.today.get_untracked();
-                        let target = state.step_target.get_untracked();
-                        let (cur, _) = state.steps_for_date(&today);
-                        if steps > cur {
-                            state.set_daily_steps(today, steps, target);
+            let Ok(detail) = js_sys::Reflect::get(&ev, &"detail".into()) else {
+                return;
+            };
+            let target = state.step_target.get_untracked();
+            if let Ok(days_val) = js_sys::Reflect::get(&detail, &"days".into()) {
+                if js_sys::Array::is_array(&days_val) {
+                    let arr = js_sys::Array::from(&days_val);
+                    for i in 0..arr.length() {
+                        let item = arr.get(i);
+                        let date_opt = js_sys::Reflect::get(&item, &"date".into())
+                            .ok()
+                            .and_then(|v| v.as_string());
+                        let steps_opt = js_sys::Reflect::get(&item, &"steps".into())
+                            .ok()
+                            .and_then(|v| v.as_f64());
+                        if let (Some(d), Some(n)) = (date_opt, steps_opt) {
+                            let steps = n.max(0.0).round() as u32;
+                            let (cur, _) = state.steps_for_date(&d);
+                            if steps > cur {
+                                state.set_daily_steps(d, steps, target);
+                            }
                         }
+                    }
+                    return;
+                }
+            }
+            if let Ok(steps_val) = js_sys::Reflect::get(&detail, &"steps".into()) {
+                if let Some(n) = steps_val.as_f64() {
+                    let steps = n.max(0.0).round() as u32;
+                    let today = state.today.get_untracked();
+                    let (cur, _) = state.steps_for_date(&today);
+                    if steps > cur {
+                        state.set_daily_steps(today, steps, target);
                     }
                 }
             }
@@ -120,7 +154,10 @@ pub fn App() -> impl IntoView {
     spawn_local(async move {
         loop {
             TimeoutFuture::new(30_000).await;
-            state.today.set(iso_today());
+            let next_today = iso_today();
+            if next_today != state.today.get_untracked() {
+                state.today.set(next_today);
+            }
             state.online.set(is_online());
             if let Some(u) = state.user.get_untracked() {
                 state.refresh_remote(&u.id).await;

@@ -165,17 +165,20 @@ pub fn StrengthPage() -> impl IntoView {
         spawn_local(async move {
             loop {
                 TimeoutFuture::new(1000).await;
-                if rest_gen.get_untracked() != my_gen || !rest_running.get_untracked() {
+                let Some(gen_now) = rest_gen.try_get_untracked() else {
+                    break;
+                };
+                if gen_now != my_gen || !rest_running.try_get_untracked().unwrap_or(false) {
                     break;
                 }
-                let cur = rest_left.get_untracked();
+                let cur = rest_left.try_get_untracked().unwrap_or(0);
                 if cur <= 1 {
-                    rest_left.set(90);
-                    rest_running.set(false);
+                    let _ = rest_left.try_set(90);
+                    let _ = rest_running.try_set(false);
                     state.toast_ok("Отдых закончен — следующий подход");
                     break;
                 } else {
-                    rest_left.set(cur - 1);
+                    let _ = rest_left.try_set(cur - 1);
                 }
             }
         });
@@ -199,7 +202,7 @@ pub fn StrengthPage() -> impl IntoView {
             .filter(|s| s.date == d)
             .collect();
         let has_saved = !day_sets.is_empty();
-        let key = format!("{}:{}", d, has_saved);
+        let key = format!("{}:{}", d, day_sets.len());
         if key == last_hydrate_key.get_untracked() {
             return;
         }

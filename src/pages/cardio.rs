@@ -107,6 +107,17 @@ pub fn CardioPage() -> impl IntoView {
     };
 
     let nav_back = navigate.clone();
+    let nav_day = navigate.clone();
+
+    let open_cardio_day = Callback::new(move |iso: String| {
+        let today = state.today.get_untracked();
+        let href = if iso == today {
+            app_path("/sport/cardio")
+        } else {
+            format!("{}?date={}", app_path("/sport/cardio"), iso)
+        };
+        nav_day(&href, Default::default());
+    });
 
     view! {
         <div class="page-shell page-enter">
@@ -117,7 +128,16 @@ pub fn CardioPage() -> impl IntoView {
                     "Активность за {}",
                     day_scope_label(&view_date.get(), &state.today.get()).to_lowercase()
                 ))
-                on_back=Callback::new(move |_| nav_back(&app_path("/sport"), Default::default()))
+                on_back=Callback::new(move |_| {
+                    let d = view_date.get_untracked();
+                    let today = state.today.get_untracked();
+                    let href = if d == today {
+                        app_path("/sport")
+                    } else {
+                        format!("{}?date={}", app_path("/sport"), d)
+                    };
+                    nav_back(&href, Default::default());
+                })
             />
 
             <form on:submit=on_submit class="card-surface flex flex-col gap-3 p-4">
@@ -253,7 +273,10 @@ pub fn CardioPage() -> impl IntoView {
             </section>
 
             <section aria-label="Активность кардио">
-                <CardioHeatmap items=Signal::derive(move || state.cardio.get()) />
+                <CardioHeatmap
+                    items=Signal::derive(move || state.cardio.get())
+                    on_day_click=open_cardio_day
+                />
             </section>
         </div>
     }

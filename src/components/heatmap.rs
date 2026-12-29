@@ -460,7 +460,10 @@ pub fn StrengthHeatmap(
 }
 
 #[component]
-pub fn CardioHeatmap(#[prop(into)] items: Signal<Vec<CardioWorkout>>) -> impl IntoView {
+pub fn CardioHeatmap(
+    #[prop(into)] items: Signal<Vec<CardioWorkout>>,
+    #[prop(optional)] on_day_click: Option<Callback<String>>,
+) -> impl IntoView {
     let levels = Memo::new(move |_| {
         let mut m = HashMap::new();
         for c in items.get() {
@@ -484,8 +487,16 @@ pub fn CardioHeatmap(#[prop(into)] items: Signal<Vec<CardioWorkout>>) -> impl In
             .collect()
     });
 
-    view! {
-        <Heatmap levels=levels tooltips=tooltips counter_label="Кардио" />
+    if let Some(cb) = on_day_click {
+        view! {
+            <Heatmap levels=levels tooltips=tooltips counter_label="Кардио" on_day_click=cb />
+        }
+        .into_any()
+    } else {
+        view! {
+            <Heatmap levels=levels tooltips=tooltips counter_label="Кардио" />
+        }
+        .into_any()
     }
 }
 

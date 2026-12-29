@@ -226,18 +226,19 @@
 	flex-shrink: 0;
 	margin-inline: -1rem;
 	padding-inline: 1rem;
-	padding-top: max(env(safe-area-inset-top, 0px), 0.875rem);
+	padding-top: calc(env(safe-area-inset-top, 0px) + 0.625rem);
 	padding-bottom: 0.6875rem;
-	background: color-mix(in srgb, var(--color-bg) 74%, transparent);
+	background: color-mix(in srgb, var(--color-bg) 78%, transparent);
 	backdrop-filter: saturate(180%) blur(20px);
 	-webkit-backdrop-filter: saturate(180%) blur(20px);
 	border-bottom: 1px solid color-mix(in srgb, var(--color-border) 75%, transparent);
+	isolation: isolate;
 }
 
 .head-pill {
-	background: color-mix(in srgb, var(--color-bg-soft) 72%, transparent);
-	backdrop-filter: saturate(180%) blur(16px);
-	-webkit-backdrop-filter: saturate(180%) blur(16px);
+	position: relative;
+	z-index: 2;
+	background: var(--color-bg-soft);
 	border: 1px solid var(--color-border-strong);
 }
 
