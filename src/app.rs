@@ -3,6 +3,8 @@ use leptos::prelude::*;
 use leptos_router::components::{ParentRoute, Route, Router, Routes};
 use leptos_router::hooks::{use_location, use_navigate};
 use leptos_router::path;
+use wasm_bindgen::closure::Closure;
+use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::spawn_local;
 
 use crate::components::toast_host::ToastHost;
@@ -13,6 +15,7 @@ use crate::pages::home::HomePage;
 use crate::pages::journal::JournalPage;
 use crate::pages::login::LoginPage;
 use crate::pages::profile::ProfilePage;
+use crate::pages::sport::SportPage;
 use crate::pages::strength::StrengthPage;
 use crate::pages::task_detail::TaskDetailPage;
 use crate::pages::tasks::TasksPage;
@@ -45,17 +48,17 @@ fn AuthGuardShell() -> impl IntoView {
     });
 
     view! {
-        <div class="app-shell relative flex min-h-0 w-full flex-col overflow-hidden">
+        <div class="app-shell relative flex w-full flex-col">
             {move || (!state.booted.get()).then(|| view! {
                 <div class="fixed inset-x-0 top-0 z-50 h-0.5 overflow-hidden bg-transparent">
                     <div class="bootstrap-load-bar__stripe"></div>
                 </div>
             })}
-            <main class="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-y-contain">
+            <main class="flex flex-1 flex-col">
                 {move || if state.booted.get() {
                     view! { <leptos_router::nested_router::Outlet /> }.into_any()
                 } else {
-                    view! { <div class="min-h-0 flex-1 bg-(--color-bg)"></div> }.into_any()
+                    view! { <div class="min-h-dvh flex-1 bg-(--color-bg)"></div> }.into_any()
                 }}
             </main>
         </div>
@@ -90,6 +93,26 @@ pub fn App() -> impl IntoView {
         }
     });
 
+    if let Some(win) = web_sys::window() {
+        let cb = Closure::<dyn FnMut(web_sys::Event)>::new(move |ev: web_sys::Event| {
+            if let Ok(detail) = js_sys::Reflect::get(&ev, &"detail".into()) {
+                if let Ok(steps_val) = js_sys::Reflect::get(&detail, &"steps".into()) {
+                    if let Some(n) = steps_val.as_f64() {
+                        let steps = n.max(0.0).round() as u32;
+                        let today = state.today.get_untracked();
+                        let target = state.step_target.get_untracked();
+                        let (cur, _) = state.steps_for_date(&today);
+                        if steps > cur {
+                            state.set_daily_steps(today, steps, target);
+                        }
+                    }
+                }
+            }
+        });
+        let _ = win.add_event_listener_with_callback("habit-native-steps", cb.as_ref().unchecked_ref());
+        cb.forget();
+    }
+
     spawn_local(async move {
         let _ = register_service_worker().await;
     });
@@ -115,7 +138,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("/day/:date") view=HomePage />
                     <Route path=path!("/login") view=LoginPage />
                     <Route path=path!("/auth/callback") view=AuthCallbackPage />
-                    <Route path=path!("/sport") view=StrengthPage />
+                    <Route path=path!("/sport") view=SportPage />
                     <Route path=path!("/sport/strength") view=StrengthPage />
                     <Route path=path!("/sport/strength/:date") view=StrengthPage />
                     <Route path=path!("/sport/cardio") view=CardioPage />

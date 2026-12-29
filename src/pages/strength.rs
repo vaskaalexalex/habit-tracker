@@ -349,9 +349,9 @@ pub fn StrengthPage() -> impl IntoView {
                     let d = view_date.get_untracked();
                     let today = state.today.get_untracked();
                     let href = if d == today {
-                        app_path("/")
+                        app_path("/sport")
                     } else {
-                        format!("{}?date={}", app_path("/"), d)
+                        format!("{}?date={}", app_path("/sport"), d)
                     };
                     nav_back(&href, Default::default());
                 })

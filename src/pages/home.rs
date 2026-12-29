@@ -9,26 +9,35 @@ use crate::components::bottom_sheet::BottomSheet;
 use crate::components::heatmap::{HabitHeatmap, JournalHeatmap};
 use crate::components::icons::{
     IconAlarmClock, IconCheck, IconChevronDown, IconChevronRight, IconFlame, IconPlus,
-    IconSettings, IconTrash,
+    IconSettings,
 };
 use crate::config::app_path;
 use crate::dates::{
-    day_head_kicker, format_ru_day_month, monday_based_dow, parse_iso, shift_days, is_iso_date,
+    day_head_kicker, format_ru_day_month, is_iso_date, monday_based_dow, parse_iso, shift_days,
 };
 use crate::deadline::{deadline_label, deadline_state, DeadlineState};
 use crate::models::{CardioType, HabitType, TaskPriority, TaskStatus};
 use crate::state::{AppState, SyncTier};
 
 const DOW_SHORT: [&str; 7] = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
+const WEEKS_COUNT: i64 = 12;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum ActiveSheet {
     None,
     QuickAdd,
-    Cardio,
     Steps,
     Journal,
     TaskDetail(String),
+}
+
+fn with_date_query(base_route: &str, view_date: &str, today: &str) -> String {
+    let base = app_path(base_route);
+    if view_date == today {
+        base
+    } else {
+        format!("{}?date={}", base, view_date)
+    }
 }
 
 fn format_steps(n: u32) -> String {
@@ -41,15 +50,6 @@ fn format_steps(n: u32) -> String {
         out.push(ch);
     }
     out.chars().rev().collect()
-}
-
-fn with_date_query(base_route: &str, view_date: &str, today: &str) -> String {
-    let base = app_path(base_route);
-    if view_date == today {
-        base
-    } else {
-        format!("{}?date={}", base, view_date)
-    }
 }
 
 fn parse_cardio_shortcut(raw: &str) -> Option<(CardioType, u32)> {
@@ -79,6 +79,21 @@ fn parse_cardio_shortcut(raw: &str) -> Option<(CardioType, u32)> {
     Some((kind, dur))
 }
 
+fn build_week_pages(today_iso: &str) -> Vec<Vec<String>> {
+    let dow = parse_iso(today_iso).map(monday_based_dow).unwrap_or(0) as i64;
+    let current_monday = shift_days(today_iso, -dow);
+    let mut pages = Vec::with_capacity(WEEKS_COUNT as usize);
+    for w in (0..WEEKS_COUNT).rev() {
+        let week_start = shift_days(&current_monday, -(w * 7));
+        let mut days = Vec::with_capacity(7);
+        for d in 0..7 {
+            days.push(shift_days(&week_start, d));
+        }
+        pages.push(days);
+    }
+    pages
+}
+
 #[component]
 pub fn HomePage() -> impl IntoView {
     let state = expect_context::<AppState>();
@@ -88,12 +103,9 @@ pub fn HomePage() -> impl IntoView {
 
     let sheet = RwSignal::new(ActiveSheet::None);
     let cal_open = RwSignal::new(false);
+    let week_scrolled_away = RwSignal::new(false);
+    let week_strip_ref = NodeRef::<leptos::html::Div>::new();
     let quick_input = RwSignal::new(String::new());
-
-    let cardio_kind = RwSignal::new(CardioType::Warmup);
-    let cardio_dur = RwSignal::new("10".to_string());
-    let cardio_dist = RwSignal::new(String::new());
-    let cardio_note = RwSignal::new(String::new());
     let steps_input = RwSignal::new(String::new());
 
     let journal_text = RwSignal::new(String::new());
@@ -102,7 +114,6 @@ pub fn HomePage() -> impl IntoView {
     let journal_status = RwSignal::new(String::new());
     let journal_loaded_key = RwSignal::new(String::new());
     let journal_save_gen = RwSignal::new(0u64);
-
     let new_sub_title = RwSignal::new(String::new());
 
     let view_date = Memo::new(move |_| {
@@ -118,6 +129,17 @@ pub fn HomePage() -> impl IntoView {
             }
         }
         today
+    });
+
+    Effect::new(move |_| {
+        let _ = state.today.get();
+        spawn_local(async move {
+            TimeoutFuture::new(30).await;
+            if let Some(el) = week_strip_ref.get_untracked() {
+                let max_scroll = el.scroll_width() - el.client_width();
+                el.set_scroll_left(max_scroll.max(0));
+            }
+        });
     });
 
     Effect::new(move |_| {
@@ -196,7 +218,8 @@ pub fn HomePage() -> impl IntoView {
         set
     });
 
-    let week_dates = Memo::new(move |_| {
+    let week_pages = Memo::new(move |_| build_week_pages(&state.today.get()));
+    let recent_7_days = Memo::new(move |_| {
         let today = state.today.get();
         (-6..=0).map(|delta| shift_days(&today, delta)).collect::<Vec<_>>()
     });
@@ -251,18 +274,31 @@ pub fn HomePage() -> impl IntoView {
                 return;
             }
             let today = state.today.get_untracked();
+            if date > today {
+                return;
+            }
             let href = with_date_query("/", &date, &today);
             nav(&href, Default::default());
         })
     };
 
-    let open_strength = {
+    let open_sport = {
         let nav = navigate.clone();
         move || {
             let d = view_date.get_untracked();
             let today = state.today.get_untracked();
             sheet.set(ActiveSheet::None);
-            nav(&with_date_query("/sport/strength", &d, &today), Default::default());
+            nav(&with_date_query("/sport", &d, &today), Default::default());
+        }
+    };
+
+    let open_cardio_page = {
+        let nav = navigate.clone();
+        move || {
+            let d = view_date.get_untracked();
+            let today = state.today.get_untracked();
+            sheet.set(ActiveSheet::None);
+            nav(&with_date_query("/sport/cardio", &d, &today), Default::default());
         }
     };
 
@@ -285,16 +321,21 @@ pub fn HomePage() -> impl IntoView {
     let go_today = {
         let nav = navigate.clone();
         move |_| {
+            if let Some(el) = week_strip_ref.get_untracked() {
+                let max_scroll = (el.scroll_width() - el.client_width()).max(0);
+                el.set_scroll_left(max_scroll);
+            }
+            week_scrolled_away.set(false);
             nav(&app_path("/"), Default::default());
         }
     };
 
     let handle_habit = {
-        let to_strength = open_strength.clone();
+        let to_sport = open_sport.clone();
         move |habit: HabitType| {
             let date = view_date.get_untracked();
             match habit {
-                HabitType::Sport => to_strength(),
+                HabitType::Sport => to_sport(),
                 HabitType::Steps => {
                     let (cur, _) = state.steps_for_date(&date);
                     steps_input.set(if cur > 0 { cur.to_string() } else { String::new() });
@@ -325,61 +366,23 @@ pub fn HomePage() -> impl IntoView {
         }
     };
 
-    let on_cardio_submit = move |ev: web_sys::SubmitEvent| {
-        ev.prevent_default();
-        let t = cardio_kind.get();
-        let dur = cardio_dur.get().trim().parse::<u32>().unwrap_or(0);
-        if dur < t.min_duration() {
-            if t == CardioType::TableTennis {
-                state.toast_err("Настольный теннис: минимум 60 мин");
-            } else {
-                state.toast_err("Укажи длительность");
-            }
-            return;
-        }
-        let dist = if t.has_distance() {
-            cardio_dist
-                .get()
-                .trim()
-                .replace(',', ".")
-                .parse::<f64>()
-                .ok()
-                .filter(|v| *v > 0.0)
-        } else {
-            None
-        };
-        let note_txt = cardio_note.get().trim().to_string();
-        let d = view_date.get_untracked();
-        state.add_cardio(
-            d,
-            t,
-            dur,
-            dist,
-            if note_txt.is_empty() { None } else { Some(note_txt) },
-        );
-        cardio_dist.set(String::new());
-        cardio_note.set(String::new());
-        state.toast_ok(format!("{} · {} мин", t.label(), dur));
-        sheet.set(ActiveSheet::None);
-    };
-
     let sync_dot = move || match state.sync_tier() {
         SyncTier::Red => "bg-(--color-accent)",
         SyncTier::Yellow => "bg-(--color-fg-soft) animate-pulse",
         SyncTier::Green => "bg-(--color-fg)",
     };
 
-    let open_strength_card = open_strength.clone();
-    let open_strength_sheet = open_strength.clone();
+    let open_sport_card = open_sport.clone();
+    let open_sport_sheet = open_sport.clone();
+    let open_cardio_btn = open_cardio_page.clone();
+    let open_cardio_sheet = open_cardio_page.clone();
     let open_tasks_card = open_tasks.clone();
+    let open_tasks_empty = open_tasks.clone();
     let open_tasks_sheet = open_tasks.clone();
     let open_profile_steps = open_profile.clone();
 
     view! {
-        <div class=move || format!(
-            "page-shell page-enter feed-stage pb-fab {}",
-            if sheet.get() != ActiveSheet::None { "feed-stage--recessed" } else { "" }
-        )>
+        <div class="page-shell page-enter pb-fab">
             <header class="page-head flex items-center justify-between gap-3">
                 <div class="min-w-0 flex-1">
                     <p class="page-kicker">
@@ -390,13 +393,13 @@ pub fn HomePage() -> impl IntoView {
                     </h1>
                 </div>
                 <div class="flex shrink-0 items-center gap-2">
-                    {move || (!viewing_today.get()).then(|| {
+                    {move || (!viewing_today.get() || week_scrolled_away.get()).then(|| {
                         let go = go_today.clone();
                         view! {
                             <button
                                 type="button"
                                 on:click=go
-                                class="pressable-sm hairline rounded-xl bg-(--color-bg-soft) px-3 py-2 text-xs font-semibold text-(--color-fg)"
+                                class="pressable-sm head-pill rounded-xl px-3 py-2 text-xs font-semibold text-(--color-fg)"
                             >
                                 "Сегодня"
                             </button>
@@ -405,7 +408,7 @@ pub fn HomePage() -> impl IntoView {
                     <button
                         type="button"
                         on:click=open_profile
-                        class="pressable-sm hairline relative grid size-10 place-items-center rounded-xl bg-(--color-bg-soft) text-(--color-fg)"
+                        class="pressable-sm head-pill relative grid size-10 place-items-center rounded-xl text-(--color-fg)"
                         aria-label="Настройки"
                     >
                         <span class=move || format!(
@@ -417,57 +420,74 @@ pub fn HomePage() -> impl IntoView {
                 </div>
             </header>
 
-            <section class="stagger-1 flex flex-col gap-1.5" aria-label="Дни недели">
-                <div class="grid grid-cols-7 gap-1">
+            <section class="flex flex-col gap-1.5" aria-label="Календарь по неделям">
+                <div
+                    node_ref=week_strip_ref
+                    class="week-strip"
+                    on:scroll=move |_| {
+                        if let Some(el) = week_strip_ref.get_untracked() {
+                            let max_scroll = (el.scroll_width() - el.client_width()).max(0);
+                            week_scrolled_away.set(max_scroll - el.scroll_left() > 24);
+                        }
+                    }
+                >
                     {move || {
                         let today = state.today.get();
                         let active = view_date.get();
                         let all_habits = state.habits.get();
-                        week_dates.get().into_iter().map(|iso| {
-                            let parsed = parse_iso(&iso);
-                            let dow = parsed.map(|d| DOW_SHORT[monday_based_dow(d)]).unwrap_or("");
-                            let day_num = parsed.map(|d| d.day()).unwrap_or(1);
-                            let is_active = iso == active;
-                            let is_today = iso == today;
-                            let iso_click = iso.clone();
-                            let dots: Vec<(HabitType, bool)> = HabitType::ORDER
-                                .into_iter()
-                                .map(|h| (h, all_habits.iter().any(|c| c.date == iso && c.habit_type == h)))
-                                .collect();
+                        week_pages.get().into_iter().map(|days| {
                             view! {
-                                <button
-                                    type="button"
-                                    on:click=move |_| open_day.run(iso_click.clone())
-                                    aria-pressed=if is_active { "true" } else { "false" }
-                                    class=format!(
-                                        "pressable-sm flex min-h-[3.75rem] flex-col items-center justify-center gap-1 rounded-xl border transition-colors {}",
-                                        if is_active {
-                                            "border-(--color-border-strong) bg-(--color-bg-soft)"
-                                        } else {
-                                            "border-transparent bg-transparent"
+                                <div class="week-page">
+                                    {days.into_iter().map(|iso| {
+                                        let parsed = parse_iso(&iso);
+                                        let dow = parsed.map(|d| DOW_SHORT[monday_based_dow(d)]).unwrap_or("");
+                                        let day_num = parsed.map(|d| d.day()).unwrap_or(1);
+                                        let is_active = iso == active;
+                                        let is_today = iso == today;
+                                        let is_future = iso > today;
+                                        let iso_click = iso.clone();
+                                        let dots: Vec<(HabitType, bool)> = HabitType::ORDER
+                                            .into_iter()
+                                            .map(|h| (h, all_habits.iter().any(|c| c.date == iso && c.habit_type == h)))
+                                            .collect();
+                                        view! {
+                                            <button
+                                                type="button"
+                                                disabled=is_future
+                                                on:click=move |_| open_day.run(iso_click.clone())
+                                                aria-pressed=if is_active { "true" } else { "false" }
+                                                class=format!(
+                                                    "pressable-sm flex min-h-[3.75rem] flex-col items-center justify-center gap-1 rounded-xl border transition-colors disabled:opacity-30 {}",
+                                                    if is_active {
+                                                        "border-(--color-border-strong) bg-(--color-bg-soft)"
+                                                    } else {
+                                                        "border-transparent bg-transparent"
+                                                    }
+                                                )
+                                            >
+                                                <span class="text-[10px] font-medium text-(--color-fg-mute)">{dow}</span>
+                                                <span class=format!(
+                                                    "font-mono text-sm font-bold tabular-nums {}",
+                                                    if is_today { "text-(--color-accent-text)" } else { "text-(--color-fg)" }
+                                                )>
+                                                    {day_num}
+                                                </span>
+                                                <span class="flex items-center gap-0.5" aria-hidden="true">
+                                                    {dots.into_iter().map(|(h, on)| view! {
+                                                        <span
+                                                            class="size-1 rounded-full"
+                                                            style=if on {
+                                                                format!("background:{};", h.color_var())
+                                                            } else {
+                                                                "background:var(--color-bg-elev);".to_string()
+                                                            }
+                                                        ></span>
+                                                    }).collect_view()}
+                                                </span>
+                                            </button>
                                         }
-                                    )
-                                >
-                                    <span class="text-[10px] font-medium text-(--color-fg-mute)">{dow}</span>
-                                    <span class=format!(
-                                        "font-mono text-sm font-bold tabular-nums {}",
-                                        if is_today { "text-(--color-accent-text)" } else { "text-(--color-fg)" }
-                                    )>
-                                        {day_num}
-                                    </span>
-                                    <span class="flex items-center gap-0.5" aria-hidden="true">
-                                        {dots.into_iter().map(|(h, on)| view! {
-                                            <span
-                                                class="size-1 rounded-full"
-                                                style=if on {
-                                                    format!("background:{};", h.color_var())
-                                                } else {
-                                                    "background:var(--color-bg-elev);".to_string()
-                                                }
-                                            ></span>
-                                        }).collect_view()}
-                                    </span>
-                                </button>
+                                    }).collect_view()}
+                                </div>
                             }
                         }).collect_view()
                     }}
@@ -478,7 +498,7 @@ pub fn HomePage() -> impl IntoView {
                     on:click=move |_| cal_open.update(|v| *v = !*v)
                     class="pressable-sm mx-auto inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium text-(--color-fg-mute) hover:text-(--color-fg)"
                 >
-                    <span>{move || if cal_open.get() { "Свернуть календарь" } else { "Календарь месяца" }}</span>
+                    <span>{move || if cal_open.get() { "Свернуть месяц" } else { "Весь месяц" }}</span>
                     <span class=move || format!(
                         "inline-block transition-transform duration-200 {}",
                         if cal_open.get() { "rotate-180" } else { "" }
@@ -502,8 +522,13 @@ pub fn HomePage() -> impl IntoView {
                 </div>
             </section>
 
-            <section class="stagger-2 card-surface flex flex-col gap-2.5 p-3.5" aria-label="Импульс">
-                <div class="flex items-end justify-between gap-2">
+            <button
+                type="button"
+                on:click=move |_| cal_open.update(|v| *v = !*v)
+                class="pressable card-surface flex w-full flex-col gap-2.5 p-3.5 text-left"
+                aria-label="Импульс — открыть календарь"
+            >
+                <div class="flex w-full items-end justify-between gap-2">
                     <div>
                         <p class="text-[11px] font-semibold uppercase tracking-[0.08em] text-(--color-fg-mute)">
                             "Импульс · 7 дней"
@@ -527,9 +552,9 @@ pub fn HomePage() -> impl IntoView {
                         style=move || format!("width:{}%;", momentum.get())
                     ></div>
                 </div>
-            </section>
+            </button>
 
-            <section class="stagger-3 card-surface flex flex-col gap-2.5 p-3.5" aria-label="Привычки">
+            <section class="card-surface flex flex-col gap-2.5 p-3.5" aria-label="Привычки">
                 <div class="flex items-center justify-between">
                     <h2 class="text-[11px] font-semibold uppercase tracking-[0.08em] text-(--color-fg-mute)">
                         "Привычки"
@@ -542,20 +567,20 @@ pub fn HomePage() -> impl IntoView {
                 <div class="flex flex-col gap-2">
                     {HabitType::ORDER.into_iter().map(|habit| {
                         let handler = handle_habit.clone();
-                        let handler_chk = handle_habit.clone();
                         let color = habit.color_var();
                         let is_red = habit == HabitType::Sport;
                         view! {
-                            <div class="flex min-h-[3.375rem] items-center gap-3 rounded-2xl bg-(--color-bg-mute) py-1.5 pl-3 pr-2">
+                            <button
+                                type="button"
+                                on:click=move |_| handler(habit)
+                                aria-label=habit.label()
+                                class="pressable flex min-h-[3.5rem] w-full items-center gap-3 rounded-2xl bg-(--color-bg-mute) py-1.5 pl-3 pr-2 text-left"
+                            >
                                 <span
                                     class="h-7 w-[3px] shrink-0 rounded-full"
                                     style=format!("background:{};", color)
                                 ></span>
-                                <button
-                                    type="button"
-                                    on:click=move |_| handler(habit)
-                                    class="flex min-w-0 flex-1 flex-col items-start text-left"
-                                >
+                                <span class="flex min-w-0 flex-1 flex-col items-start">
                                     <span class="text-sm font-semibold text-(--color-fg)">{habit.label()}</span>
                                     {move || {
                                         if habit == HabitType::Steps {
@@ -587,7 +612,7 @@ pub fn HomePage() -> impl IntoView {
                                             view! {
                                                 <span class="text-[11px] text-(--color-fg-faint)">
                                                     {match habit {
-                                                        HabitType::Sport => "силовая или кардио",
+                                                        HabitType::Sport => "открыть тренировку",
                                                         HabitType::Journal => "запись и оценка дня",
                                                         _ => "тап — отметить",
                                                     }}
@@ -595,11 +620,11 @@ pub fn HomePage() -> impl IntoView {
                                             }.into_any()
                                         }
                                     }}
-                                </button>
-                                <div class="flex items-center gap-1" aria-hidden="true">
+                                </span>
+                                <span class="flex items-center gap-1" aria-hidden="true">
                                     {move || {
                                         let all_h = state.habits.get();
-                                        week_dates.get().into_iter().map(|d| {
+                                        recent_7_days.get().into_iter().map(|d| {
                                             let on = all_h.iter().any(|c| c.date == d && c.habit_type == habit);
                                             view! {
                                                 <span
@@ -613,16 +638,11 @@ pub fn HomePage() -> impl IntoView {
                                             }
                                         }).collect_view()
                                     }}
-                                </div>
+                                </span>
                                 {move || {
                                     let done = completed_on_view.get().contains(&habit);
-                                    let h_click = handler_chk.clone();
                                     view! {
-                                        <button
-                                            type="button"
-                                            on:click=move |_| h_click(habit)
-                                            aria-label=habit.label()
-                                            aria-pressed=if done { "true" } else { "false" }
+                                        <span
                                             class=format!(
                                                 "habit-check grid size-10 shrink-0 place-items-center rounded-xl border {}",
                                                 if done {
@@ -637,48 +657,43 @@ pub fn HomePage() -> impl IntoView {
                                             )
                                         >
                                             {done.then(|| view! { <IconCheck size=18 class="check-stroke" /> })}
-                                        </button>
+                                        </span>
                                     }
                                 }}
-                            </div>
+                            </button>
                         }
                     }).collect_view()}
                 </div>
             </section>
 
-            <section class="stagger-4 card-surface flex flex-col gap-2.5 p-3.5" aria-label="Спорт">
+            <section class="card-surface flex flex-col gap-2.5 p-3.5" aria-label="Тренировка">
                 <div class="flex items-center justify-between gap-2">
-                    <h2 class="text-[11px] font-semibold uppercase tracking-[0.08em] text-(--color-fg-mute)">
-                        "Спорт"
-                    </h2>
                     <button
                         type="button"
-                        on:click=move |_| open_strength_card()
-                        class="pressable-sm inline-flex items-center gap-0.5 text-xs font-semibold text-(--color-accent-text)"
+                        on:click=move |_| open_sport_card()
+                        class="pressable flex min-w-0 flex-1 flex-col gap-1 text-left"
                     >
-                        <span>"Силовая"</span>
-                        <IconChevronRight size=14 />
-                    </button>
-                </div>
-                <div class="flex items-center justify-between gap-3">
-                    <div class="min-w-0 flex-1">
-                        <p class="truncate text-sm font-semibold text-(--color-fg)">
+                        <span class="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-(--color-fg-mute)">
+                            "Тренировка"
+                            <IconChevronRight size=13 class="text-(--color-accent-text)" />
+                        </span>
+                        <span class="truncate text-sm font-semibold text-(--color-fg)">
                             {move || {
                                 let sc = day_strength_count.get();
                                 let cc = day_cardio.get().len();
                                 match (sc, cc) {
-                                    (0, 0) => "Нет записей за день".to_string(),
+                                    (0, 0) => "Добавить силовую или кардио".to_string(),
                                     (s, 0) => format!("Силовая · {} упр.", s),
                                     (0, c) => format!("Кардио · {}", c),
                                     (s, c) => format!("Силовая ({}) + Кардио ({})", s, c),
                                 }
                             }}
-                        </p>
-                        <p class="truncate text-xs text-(--color-fg-mute)">
+                        </span>
+                        <span class="truncate text-xs text-(--color-fg-mute)">
                             {move || {
                                 let list = day_cardio.get();
                                 if list.is_empty() {
-                                    "Нажми «Силовая» или добавь кардио".to_string()
+                                    "Нажми на карточку, чтобы открыть тренировку".to_string()
                                 } else {
                                     list.iter()
                                         .map(|c| format!("{} {}м", c.kind.label(), c.duration_min))
@@ -686,11 +701,11 @@ pub fn HomePage() -> impl IntoView {
                                         .join(" · ")
                                 }
                             }}
-                        </p>
-                    </div>
+                        </span>
+                    </button>
                     <button
                         type="button"
-                        on:click=move |_| sheet.set(ActiveSheet::Cardio)
+                        on:click=move |_| open_cardio_btn()
                         class="pressable-sm hairline shrink-0 rounded-xl bg-(--color-bg-mute) px-3 py-2 text-xs font-semibold text-(--color-fg)"
                     >
                         "+ Кардио"
@@ -698,30 +713,35 @@ pub fn HomePage() -> impl IntoView {
                 </div>
             </section>
 
-            <section class="stagger-5 card-surface flex flex-col gap-2.5 p-3.5" aria-label="Задачи">
-                <div class="flex items-center justify-between gap-2">
+            <section class="card-surface flex flex-col gap-2.5 p-3.5" aria-label="Задачи">
+                <button
+                    type="button"
+                    on:click=move |_| open_tasks_card()
+                    class="pressable flex w-full items-center justify-between gap-2 text-left"
+                >
                     <h2 class="text-[11px] font-semibold uppercase tracking-[0.08em] text-(--color-fg-mute)">
                         "Задачи"
                     </h2>
-                    <button
-                        type="button"
-                        on:click=move |_| open_tasks_card()
-                        class="pressable-sm inline-flex items-center gap-0.5 text-xs font-semibold text-(--color-fg-soft)"
-                    >
+                    <span class="inline-flex items-center gap-0.5 text-xs font-semibold text-(--color-fg-soft)">
                         <span>{move || format!("Все ({})", active_tasks.get().len())}</span>
                         <IconChevronRight size=14 />
-                    </button>
-                </div>
+                    </span>
+                </button>
 
                 {move || {
                     let items: Vec<_> = active_tasks.get().into_iter().take(3).collect();
                     let today = state.today.get();
                     let all_subs = state.subtasks.get();
                     if items.is_empty() {
+                        let go_tasks = open_tasks_empty.clone();
                         view! {
-                            <p class="py-1 text-xs text-(--color-fg-mute)">
-                                "Активных задач нет — добавь через «+»."
-                            </p>
+                            <button
+                                type="button"
+                                on:click=move |_| go_tasks()
+                                class="pressable rounded-xl bg-(--color-bg-mute) px-3 py-2.5 text-left text-xs text-(--color-fg-mute)"
+                            >
+                                "Активных задач нет — нажми, чтобы открыть или добавить"
+                            </button>
                         }.into_any()
                     } else {
                         view! {
@@ -741,7 +761,7 @@ pub fn HomePage() -> impl IntoView {
                                                     state.update_task(&tid_chk, |t| t.status = TaskStatus::Done);
                                                     state.toast_ok("Задача выполнена");
                                                 }
-                                                class="habit-check grid size-6 shrink-0 place-items-center rounded-md border border-(--color-border-strong)"
+                                                class="habit-check grid size-7 shrink-0 place-items-center rounded-lg border border-(--color-border-strong)"
                                                 aria-label="Отметить выполненной"
                                             ></button>
                                             <button
@@ -778,33 +798,22 @@ pub fn HomePage() -> impl IntoView {
                 }}
             </section>
 
-            <section class="stagger-6 card-surface flex flex-col gap-2.5 p-3.5" aria-label="Дневник">
-                <div class="flex items-center justify-between gap-2">
+            <section class="card-surface flex flex-col gap-2.5 p-3.5" aria-label="Дневник">
+                <button
+                    type="button"
+                    on:click=move |_| sheet.set(ActiveSheet::Journal)
+                    class="pressable flex w-full items-center justify-between gap-2 text-left"
+                >
                     <h2 class="text-[11px] font-semibold uppercase tracking-[0.08em] text-(--color-fg-mute)">
                         "Дневник"
                     </h2>
-                    <button
-                        type="button"
-                        on:click=move |_| sheet.set(ActiveSheet::Journal)
-                        class="pressable-sm inline-flex items-center gap-0.5 text-xs font-semibold text-(--color-fg-soft)"
-                    >
-                        <span>"Раскрыть"</span>
-                        <IconChevronRight size=14 />
-                    </button>
-                </div>
-
-                <div class="flex items-baseline justify-between">
-                    <span class="text-xs text-(--color-fg-mute)">"Оценка дня"</span>
-                    <span class="font-mono font-bold tabular-nums">
-                        <span class=move || format!(
-                            "text-lg {}",
-                            if mood_touched.get() { "text-(--color-accent-text)" } else { "text-(--color-fg-mute)" }
-                        )>
-                            {move || mood_val.get()}
+                    <span class="inline-flex items-center gap-1 font-mono text-xs font-bold tabular-nums">
+                        <span class=move || if mood_touched.get() { "text-(--color-accent-text)" } else { "text-(--color-fg-mute)" }>
+                            {move || format!("{}/10", mood_val.get())}
                         </span>
-                        <span class="text-xs text-(--color-fg-mute)">" / 10"</span>
+                        <IconChevronRight size=14 class="text-(--color-fg-mute)" />
                     </span>
-                </div>
+                </button>
 
                 <input
                     type="range"
@@ -862,7 +871,8 @@ pub fn HomePage() -> impl IntoView {
         {move || match sheet.get() {
             ActiveSheet::None => ().into_any(),
             ActiveSheet::QuickAdd => {
-                let to_strength = open_strength_sheet.clone();
+                let to_sport = open_sport_sheet.clone();
+                let to_cardio = open_cardio_sheet.clone();
                 let to_tasks = open_tasks_sheet.clone();
                 view! {
                     <BottomSheet
@@ -890,15 +900,15 @@ pub fn HomePage() -> impl IntoView {
                         <div class="grid grid-cols-2 gap-2">
                             <button
                                 type="button"
-                                on:click=move |_| to_strength()
+                                on:click=move |_| to_sport()
                                 class="pressable card-surface flex min-h-[4.25rem] flex-col justify-between p-3 text-left"
                             >
-                                <span class="text-sm font-bold text-(--color-fg)">"Силовая"</span>
-                                <span class="text-[11px] text-(--color-fg-mute)">"подходы, 1RM, отдых"</span>
+                                <span class="text-sm font-bold text-(--color-fg)">"Тренировка"</span>
+                                <span class="text-[11px] text-(--color-fg-mute)">"силовая и кардио"</span>
                             </button>
                             <button
                                 type="button"
-                                on:click=move |_| sheet.set(ActiveSheet::Cardio)
+                                on:click=move |_| to_cardio()
                                 class="pressable card-surface flex min-h-[4.25rem] flex-col justify-between p-3 text-left"
                             >
                                 <span class="text-sm font-bold text-(--color-fg)">"Кардио"</span>
@@ -964,126 +974,6 @@ pub fn HomePage() -> impl IntoView {
                                 </button>
                             </div>
                         </div>
-                    </BottomSheet>
-                }.into_any()
-            }
-            ActiveSheet::Cardio => {
-                view! {
-                    <BottomSheet
-                        title=Signal::derive(|| "Кардио и активность".to_string())
-                        on_close=Callback::new(move |_| sheet.set(ActiveSheet::None))
-                    >
-                        <div class="flex flex-wrap gap-1.5">
-                            {CardioType::ORDER.into_iter().map(|t| view! {
-                                <button
-                                    type="button"
-                                    on:click=move |_| {
-                                        cardio_kind.set(t);
-                                        cardio_dur.set(t.default_duration().to_string());
-                                        if !t.has_distance() {
-                                            cardio_dist.set(String::new());
-                                        }
-                                    }
-                                    class=move || format!(
-                                        "pressable-sm rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors {}",
-                                        if cardio_kind.get() == t {
-                                            "border-(--color-accent) bg-(--color-accent) text-(--color-accent-ink)"
-                                        } else {
-                                            "border-(--color-border) bg-(--color-bg-soft) text-(--color-fg-soft)"
-                                        }
-                                    )
-                                >
-                                    {t.label()}
-                                </button>
-                            }).collect_view()}
-                        </div>
-
-                        <form on:submit=on_cardio_submit class="flex flex-col gap-3">
-                            <div class=move || format!(
-                                "grid gap-2 {}",
-                                if cardio_kind.get().has_distance() { "grid-cols-2" } else { "grid-cols-1" }
-                            )>
-                                <label class="flex flex-col gap-1">
-                                    <span class="text-xs text-(--color-fg-mute)">"Длительность, мин"</span>
-                                    <input
-                                        type="number"
-                                        inputmode="numeric"
-                                        min=move || cardio_kind.get().min_duration().to_string()
-                                        required
-                                        prop:value=move || cardio_dur.get()
-                                        on:input=move |ev| cardio_dur.set(event_target_value(&ev))
-                                        class="hairline rounded-xl bg-(--color-bg-mute) px-3 py-2.5 font-mono tabular-nums outline-none"
-                                    />
-                                </label>
-                                {move || cardio_kind.get().has_distance().then(|| view! {
-                                    <label class="flex flex-col gap-1">
-                                        <span class="text-xs text-(--color-fg-mute)">"Дистанция, км"</span>
-                                        <input
-                                            type="number"
-                                            inputmode="decimal"
-                                            step="0.1"
-                                            min="0"
-                                            placeholder="—"
-                                            prop:value=move || cardio_dist.get()
-                                            on:input=move |ev| cardio_dist.set(event_target_value(&ev))
-                                            class="hairline rounded-xl bg-(--color-bg-mute) px-3 py-2.5 font-mono tabular-nums outline-none"
-                                        />
-                                    </label>
-                                })}
-                            </div>
-                            <input
-                                type="text"
-                                placeholder="Заметка (необязательно)"
-                                prop:value=move || cardio_note.get()
-                                on:input=move |ev| cardio_note.set(event_target_value(&ev))
-                                class="hairline rounded-xl bg-(--color-bg-mute) px-3 py-2.5 outline-none"
-                            />
-                            <button
-                                type="submit"
-                                class="pressable tap-target w-full rounded-xl bg-(--color-accent) py-3 text-sm font-bold text-(--color-accent-ink)"
-                            >
-                                "Записать активность"
-                            </button>
-                        </form>
-
-                        {move || {
-                            let items = day_cardio.get();
-                            (!items.is_empty()).then(|| view! {
-                                <div class="flex flex-col gap-1.5 border-t border-(--color-border) pt-3">
-                                    <span class="text-[11px] font-semibold uppercase tracking-[0.08em] text-(--color-fg-mute)">
-                                        "Записано за день"
-                                    </span>
-                                    {items.into_iter().map(|item| {
-                                        let id = item.id.clone();
-                                        let date = item.date.clone();
-                                        let lbl = item.kind.label();
-                                        let mut sub = format!("{} мин", item.duration_min);
-                                        if let Some(km) = item.distance_km {
-                                            sub.push_str(&format!(" · {} км", km));
-                                        }
-                                        view! {
-                                            <div class="flex items-center justify-between gap-2 rounded-xl bg-(--color-bg-mute) px-3 py-2">
-                                                <div>
-                                                    <p class="text-sm font-semibold text-(--color-fg)">{lbl}</p>
-                                                    <p class="font-mono text-xs text-(--color-fg-mute)">{sub}</p>
-                                                </div>
-                                                <button
-                                                    type="button"
-                                                    on:click=move |_| {
-                                                        state.delete_cardio(id.clone(), date.clone());
-                                                        state.toast_ok("Удалено");
-                                                    }
-                                                    class="pressable-sm grid size-9 place-items-center rounded-lg text-(--color-fg-mute) hover:text-(--color-accent-text)"
-                                                    aria-label="Удалить"
-                                                >
-                                                    <IconTrash size=15 />
-                                                </button>
-                                            </div>
-                                        }
-                                    }).collect_view()}
-                                </div>
-                            })
-                        }}
                     </BottomSheet>
                 }.into_any()
             }
@@ -1170,7 +1060,7 @@ pub fn HomePage() -> impl IntoView {
                             on:click=to_settings
                             class="pressable hairline w-full rounded-xl bg-(--color-bg-soft) px-3.5 py-3 text-left text-xs font-semibold text-(--color-fg)"
                         >
-                            "Авто-синк с Mi Band 7 / iPhone (Apple Команды) →"
+                            "Авто-синк с Mi Band 7 / iPhone →"
                         </button>
                     </BottomSheet>
                 }.into_any()

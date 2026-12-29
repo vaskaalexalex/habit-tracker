@@ -60,7 +60,8 @@ if (fs.existsSync(indexHtml)) {
     .replaceAll('href="manifest.webmanifest"', `href="${basePrefix}/manifest.webmanifest"`)
     .replaceAll('href="apple-touch-icon.png"', `href="${basePrefix}/apple-touch-icon.png"`)
     .replaceAll('href="icons/192.png"', `href="${basePrefix}/icons/192.png"`)
-    .replaceAll('href="icons/512.png"', `href="${basePrefix}/icons/512.png"`);
+    .replaceAll('href="icons/512.png"', `href="${basePrefix}/icons/512.png"`)
+    .replaceAll('src="native-bridge.js"', `src="${basePrefix}/native-bridge.js"`);
   fs.writeFileSync(indexHtml, html, 'utf8');
   fs.copyFileSync(indexHtml, path.join(distDir, '404.html'));
   fs.copyFileSync(indexHtml, path.join(distDir, '200.html'));

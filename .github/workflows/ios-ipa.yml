@@ -1,0 +1,78 @@
+name: Build iOS IPA (iPhone)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install Trunk
+        uses: taiki-e/install-action@trunk
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install npm dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Build Rust/WASM bundle for Capacitor
+        env:
+          BASE_PATH: ''
+          PUBLIC_APP_BUILD_ID: ${{ github.sha }}
+          PUBLIC_SUPABASE_URL: ${{ secrets.PUBLIC_SUPABASE_URL }}
+          PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.PUBLIC_SUPABASE_ANON_KEY }}
+          PUBLIC_VAPID_PUBLIC_KEY: ${{ secrets.PUBLIC_VAPID_PUBLIC_KEY }}
+        run: trunk build --release --public-url /
+
+      - name: Sync Capacitor iOS
+        run: npx cap sync ios
+
+      - name: Build ARM64 iOS App (unsigned)
+        working-directory: ios/App
+        run: |
+          xcodebuild \
+            -project App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package Habit-iPhone.ipa
+        run: |
+          APP_PATH=$(find ios/App/build/DerivedData -name "App.app" -type d | head -n 1)
+          test -n "$APP_PATH"
+          mkdir -p ipa_stage/Payload
+          cp -R "$APP_PATH" ipa_stage/Payload/
+          cd ipa_stage
+          zip -qry ../Habit-iPhone.ipa Payload
+          cd ..
+          ls -lh Habit-iPhone.ipa
+
+      - name: Upload Habit-iPhone.ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: Habit-iPhone-IPA
+          path: Habit-iPhone.ipa
+          retention-days: 30

@@ -1,0 +1,11 @@
+{
+  "appId": "su.vaskaalex.habittracker",
+  "appName": "Habit",
+  "webDir": "dist",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#0c0c0c",
+    "preferredContentMode": "mobile",
+    "limitsNavigationsToAppBoundDomains": false
+  }
+}

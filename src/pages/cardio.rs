@@ -117,7 +117,7 @@ pub fn CardioPage() -> impl IntoView {
                     "Активность за {}",
                     day_scope_label(&view_date.get(), &state.today.get()).to_lowercase()
                 ))
-                on_back=Callback::new(move |_| nav_back(&app_path("/"), Default::default()))
+                on_back=Callback::new(move |_| nav_back(&app_path("/sport"), Default::default()))
             />
 
             <form on:submit=on_submit class="card-surface flex flex-col gap-3 p-4">
