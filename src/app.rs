@@ -29,21 +29,20 @@ fn AuthGuardShell() -> impl IntoView {
     let location = use_location();
     let navigate = use_navigate();
 
-    let login_path = app_path("/login");
-    let auth_prefix = app_path("/auth");
-    let home_path = app_path("/");
+    let login_check = app_path("/login");
+    let auth_check = app_path("/auth");
 
     Effect::new(move |_| {
         if !state.booted.get() {
             return;
         }
         let path = location.pathname.get();
-        let is_auth = path.starts_with(&login_path) || path.starts_with(&auth_prefix);
+        let is_auth = path.starts_with(&login_check) || path.starts_with(&auth_check);
         let has_user = state.user.get().is_some();
         if !has_user && !is_auth {
-            navigate(&login_path, Default::default());
-        } else if has_user && path.starts_with(&login_path) {
-            navigate(&home_path, Default::default());
+            navigate("/login", Default::default());
+        } else if has_user && path.starts_with(&login_check) {
+            navigate("/", Default::default());
         }
     });
 
@@ -81,7 +80,7 @@ fn AuthGuardShell() -> impl IntoView {
 fn AuthCallbackPage() -> impl IntoView {
     let navigate = use_navigate();
     Effect::new(move |_| {
-        navigate(&app_path("/"), Default::default());
+        navigate("/", Default::default());
     });
     view! { <div class="min-h-dvh bg-(--color-bg)"></div> }
 }

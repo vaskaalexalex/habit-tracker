@@ -2,7 +2,6 @@ use leptos::prelude::*;
 use leptos_router::hooks::use_navigate;
 
 use crate::components::page_header::PageHeader;
-use crate::config::app_path;
 use crate::models::FIXED_CATALOG;
 
 #[component]
@@ -16,7 +15,7 @@ pub fn ExercisesPage() -> impl IntoView {
                 title=Signal::derive(|| "Каталог упражнений".to_string())
                 subtitle=Signal::derive(|| "Список зафиксирован в базе: 26 упражнений.".to_string())
                 meta=Signal::derive(|| "Свои названия добавить нельзя — только выбор из каталога на экране силовой.".to_string())
-                on_back=Callback::new(move |_| navigate(&app_path("/sport"), Default::default()))
+                on_back=Callback::new(move |_| navigate("/sport", Default::default()))
             />
 
             {FIXED_CATALOG.into_iter().map(|(group, names)| view! {

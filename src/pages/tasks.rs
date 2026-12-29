@@ -3,7 +3,6 @@ use leptos_router::hooks::use_navigate;
 
 use crate::components::icons::{IconAlarmClock, IconCheck, IconChevronDown, IconPlus, IconX};
 use crate::components::page_header::PageHeader;
-use crate::config::app_path;
 use crate::deadline::{deadline_label, deadline_state, DeadlineState};
 use crate::models::TaskStatus;
 use crate::state::AppState;
@@ -200,7 +199,7 @@ pub fn TasksPage() -> impl IntoView {
                             <li class="relative">
                                 <button
                                     type="button"
-                                    on:click=move |_| nav_click(&app_path(&format!("/tasks/{}", tid)), Default::default())
+                                    on:click=move |_| nav_click(&format!("/tasks/{}", tid), Default::default())
                                     class="hairline absolute inset-0 w-full rounded-2xl bg-(--color-bg-soft) transition active:scale-[0.99]"
                                 ></button>
                                 <div class="pointer-events-none relative flex select-none items-start gap-3 p-3">

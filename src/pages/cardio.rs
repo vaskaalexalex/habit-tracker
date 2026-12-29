@@ -4,7 +4,6 @@ use leptos_router::hooks::{use_navigate, use_query_map};
 use crate::components::heatmap::CardioHeatmap;
 use crate::components::icons::{IconChevronDown, IconTrash};
 use crate::components::page_header::PageHeader;
-use crate::config::app_path;
 use crate::dates::{day_head_kicker, day_scope_label, format_ru_day_month, is_iso_date};
 use crate::models::CardioType;
 use crate::state::AppState;
@@ -109,9 +108,9 @@ pub fn CardioPage() -> impl IntoView {
             distance_str.set(String::new());
             state.toast_ok("Записано");
             let href = if d == today {
-                app_path("/")
+                "/".to_string()
             } else {
-                format!("{}?date={}", app_path("/"), d)
+                format!("/?date={}", d)
             };
             nav(&href, Default::default());
         }

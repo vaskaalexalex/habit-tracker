@@ -184,43 +184,45 @@ impl AppState {
     pub fn bootstrap(&self) {
         let state = *self;
         state.init_preferences();
+
+        if let Some(persisted) = read_persisted_session() {
+            if let Some(u) = persisted
+                .user
+                .or_else(|| user_from_token(&persisted.access_token))
+            {
+                persist_last_user_id(Some(&u.id));
+                state.user.set(Some(u));
+            }
+        } else if let Some(last_id) = read_last_user_id() {
+            state.user.set(Some(AuthUser {
+                id: last_id,
+                email: None,
+            }));
+        }
+
         spawn_local(async move {
             let _ = request_persistent_storage().await;
+        });
 
-            if let Some(persisted) = read_persisted_session() {
-                if is_access_token_valid(&persisted.access_token) {
-                    let u = persisted
-                        .user
-                        .or_else(|| user_from_token(&persisted.access_token));
-                    if let Some(auth_user) = u {
-                        persist_last_user_id(Some(&auth_user.id));
-                        state.user.set(Some(auth_user));
-                    }
-                } else if let Some(refreshed) = ensure_fresh_session().await {
-                    let u = refreshed
-                        .user
-                        .or_else(|| user_from_token(&refreshed.access_token));
-                    if let Some(auth_user) = u {
-                        persist_last_user_id(Some(&auth_user.id));
-                        state.user.set(Some(auth_user));
-                    }
-                } else if let Some(last_id) = read_last_user_id() {
-                    state.user.set(Some(AuthUser {
-                        id: last_id,
-                        email: None,
-                    }));
-                }
-            } else if let Some(last_id) = read_last_user_id() {
-                state.user.set(Some(AuthUser {
-                    id: last_id,
-                    email: None,
-                }));
-            }
-
+        spawn_local(async move {
             if let Some(u) = state.user.get_untracked() {
                 state.hydrate_local(&u.id).await;
             }
             state.booted.set(true);
+
+            if let Some(persisted) = read_persisted_session() {
+                if !is_access_token_valid(&persisted.access_token) {
+                    if let Some(refreshed) = ensure_fresh_session().await {
+                        let u = refreshed
+                            .user
+                            .or_else(|| user_from_token(&refreshed.access_token));
+                        if let Some(auth_user) = u {
+                            persist_last_user_id(Some(&auth_user.id));
+                            state.user.set(Some(auth_user));
+                        }
+                    }
+                }
+            }
 
             if let Some(u) = state.user.get_untracked() {
                 state.refresh_remote(&u.id).await;

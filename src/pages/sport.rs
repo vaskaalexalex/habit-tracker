@@ -54,11 +54,10 @@ pub fn SportPage() -> impl IntoView {
         move |sub: &'static str| {
             let d = view_date.get_untracked();
             let today = state.today.get_untracked();
-            let base = app_path(sub);
             let href = if d == today {
-                base
+                sub.to_string()
             } else {
-                format!("{}?date={}", base, d)
+                format!("{}?date={}", sub, d)
             };
             nav(&href, Default::default());
         }

@@ -4,7 +4,6 @@ use wasm_bindgen_futures::spawn_local;
 
 use crate::components::icons::{IconEye, IconEyeOff, IconLock, IconMail, IconSparkles};
 use crate::components::page_header::PageHeader;
-use crate::config::app_path;
 use crate::state::AppState;
 
 #[component]
@@ -40,7 +39,7 @@ pub fn LoginPage() -> impl IntoView {
             match res {
                 Ok(()) => {
                     state.toast_ok("Добро пожаловать");
-                    nav(&app_path("/"), Default::default());
+                    nav("/", Default::default());
                 }
                 Err(err) => state.toast_err(err),
             }

@@ -7,17 +7,15 @@ use crate::components::habit_tile::HabitTile;
 use crate::components::heatmap::HabitHeatmap;
 use crate::components::page_header::PageHeader;
 use crate::components::today_ring::TodayRing;
-use crate::config::app_path;
 use crate::dates::{day_head_kicker, format_dd_mm, format_ru_full, is_iso_date};
 use crate::models::HabitType;
 use crate::state::AppState;
 
-fn with_date_query(base_route: &str, view_date: &str, today: &str) -> String {
-    let base = app_path(base_route);
+fn with_date_query(route: &str, view_date: &str, today: &str) -> String {
     if view_date == today {
-        base
+        route.to_string()
     } else {
-        format!("{}?date={}", base, view_date)
+        format!("{}?date={}", route, view_date)
     }
 }
 
@@ -112,7 +110,7 @@ pub fn HomePage() -> impl IntoView {
     let go_today = {
         let nav = navigate.clone();
         move |_| {
-            nav(&app_path("/"), Default::default());
+            nav("/", Default::default());
         }
     };
 

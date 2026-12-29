@@ -3,7 +3,6 @@ use leptos_router::hooks::{use_navigate, use_params_map};
 
 use crate::components::icons::{IconAlarmClock, IconChevronDown, IconPlus, IconTrash};
 use crate::components::page_header::PageHeader;
-use crate::config::app_path;
 use crate::deadline::{deadline_label, deadline_state, DeadlineState};
 use crate::models::{TaskPriority, TaskStatus};
 use crate::state::AppState;
@@ -58,7 +57,7 @@ pub fn TaskDetailPage() -> impl IntoView {
                 return;
             }
             state.delete_task(id);
-            nav(&app_path("/tasks"), Default::default());
+            nav("/tasks", Default::default());
         }
     };
 
@@ -78,7 +77,7 @@ pub fn TaskDetailPage() -> impl IntoView {
         <div class="page-shell">
             <PageHeader
                 kicker=Signal::derive(|| "Задача".to_string())
-                on_back=Callback::new(move |_| nav_back(&app_path("/tasks"), Default::default()))
+                on_back=Callback::new(move |_| nav_back("/tasks", Default::default()))
             >
                 {move || task.get().is_some().then(|| {
                     let del = remove_task.clone();

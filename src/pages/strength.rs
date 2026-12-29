@@ -232,9 +232,9 @@ pub fn StrengthPage() -> impl IntoView {
                 if count == 1 { "ие" } else { "ий" }
             ));
             let href = if d == today {
-                app_path("/")
+                "/".to_string()
             } else {
-                format!("{}?date={}", app_path("/"), d)
+                format!("/?date={}", d)
             };
             nav(&href, Default::default());
         }
@@ -265,11 +265,10 @@ pub fn StrengthPage() -> impl IntoView {
         let nav = navigate.clone();
         Callback::new(move |iso: String| {
             let today = state.today.get_untracked();
-            let base = app_path("/sport/strength");
             let href = if iso == today {
-                base
+                "/sport/strength".to_string()
             } else {
-                format!("{}?date={}", base, iso)
+                format!("/sport/strength?date={}", iso)
             };
             nav(&href, Default::default());
         })

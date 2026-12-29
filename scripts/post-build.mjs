@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const distDir = path.resolve(process.env.TRUNK_STAGING_DIR || 'dist');
+const basePrefix = (process.env.BASE_PATH || '').replace(/\/+$/, '');
+const startUrl = `${basePrefix}/`;
 const fontsOut = path.join(distDir, 'files');
 fs.mkdirSync(fontsOut, { recursive: true });
 
@@ -30,8 +32,42 @@ for (const pkg of fontPackages) {
   }
 }
 
+const manifestPath = path.join(distDir, 'manifest.webmanifest');
+const manifest = {
+  name: 'Habit',
+  short_name: 'Habit',
+  description: 'Personal habit tracker — Sport, Coding, Reading, Journal',
+  theme_color: '#22c55e',
+  background_color: '#0f172a',
+  id: startUrl,
+  display: 'standalone',
+  display_override: ['standalone'],
+  orientation: 'portrait',
+  start_url: startUrl,
+  scope: startUrl,
+  icons: [
+    { src: `${basePrefix}/icons/192.png`, sizes: '192x192', type: 'image/png' },
+    { src: `${basePrefix}/icons/512.png`, sizes: '512x512', type: 'image/png' },
+    {
+      src: `${basePrefix}/icons/maskable.png`,
+      sizes: '512x512',
+      type: 'image/png',
+      purpose: 'maskable'
+    }
+  ]
+};
+fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+
 const indexHtml = path.join(distDir, 'index.html');
 if (fs.existsSync(indexHtml)) {
+  let html = fs.readFileSync(indexHtml, 'utf8');
+  html = html
+    .replaceAll('href="favicon.svg"', `href="${basePrefix}/favicon.svg"`)
+    .replaceAll('href="manifest.webmanifest"', `href="${basePrefix}/manifest.webmanifest"`)
+    .replaceAll('href="apple-touch-icon.png"', `href="${basePrefix}/apple-touch-icon.png"`)
+    .replaceAll('href="icons/192.png"', `href="${basePrefix}/icons/192.png"`)
+    .replaceAll('href="icons/512.png"', `href="${basePrefix}/icons/512.png"`);
+  fs.writeFileSync(indexHtml, html, 'utf8');
   fs.copyFileSync(indexHtml, path.join(distDir, '404.html'));
   fs.copyFileSync(indexHtml, path.join(distDir, '200.html'));
 }
@@ -46,15 +82,22 @@ if (fs.existsSync(buildIdFile)) {
 
 const swPath = path.join(distDir, 'sw.js');
 if (fs.existsSync(swPath)) {
-  const assets = ['./', './index.html', './manifest.webmanifest', './favicon.svg'];
+  const assets = [
+    `${basePrefix}/`,
+    `${basePrefix}/index.html`,
+    `${basePrefix}/manifest.webmanifest`,
+    `${basePrefix}/favicon.svg`,
+    `${basePrefix}/push-sw.js`
+  ];
   for (const entry of fs.readdirSync(distDir)) {
     if (entry.endsWith('.wasm') || entry.endsWith('.js') || entry.endsWith('.css')) {
-      if (entry !== 'sw.js') assets.push(`./${entry}`);
+      if (entry !== 'sw.js' && entry !== 'push-sw.js') assets.push(`${basePrefix}/${entry}`);
     }
   }
   const sw = fs
     .readFileSync(swPath, 'utf8')
-    .replace('__BUILD_ID__', buildId)
+    .replaceAll('__BUILD_ID__', buildId)
+    .replaceAll('__BASE_PREFIX__', basePrefix)
     .replace('__PRECACHE_URLS__', JSON.stringify(assets));
   fs.writeFileSync(swPath, sw, 'utf8');
 }

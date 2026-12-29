@@ -1,14 +1,15 @@
 const CACHE_NAME = 'habit-rust-__BUILD_ID__';
+const BASE_PREFIX = '__BASE_PREFIX__';
 const PRECACHE_URLS = __PRECACHE_URLS__;
 
 importScripts('./push-sw.js');
 
 self.addEventListener('install', (event) => {
-  self.skipWaiting();
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) =>
-      cache.addAll(PRECACHE_URLS).catch(() => undefined)
-    )
+    caches
+      .open(CACHE_NAME)
+      .then((cache) => cache.addAll(PRECACHE_URLS).catch(() => undefined))
+      .then(() => self.skipWaiting())
   );
 });
 
@@ -40,22 +41,48 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   if (req.mode === 'navigate') {
+    const shellUrl = `${BASE_PREFIX}/index.html`;
     event.respondWith(
-      fetch(req).catch(() => caches.match('./index.html') || caches.match('./'))
+      fetch(shellUrl, { cache: 'no-cache' })
+        .then((res) => {
+          if (res && res.ok) {
+            const clone = res.clone();
+            caches.open(CACHE_NAME).then((c) => c.put(shellUrl, clone));
+            return res;
+          }
+          return caches.match(shellUrl).then((cached) => cached || res);
+        })
+        .catch(() => caches.match(shellUrl).then((cached) => cached || caches.match(`${BASE_PREFIX}/`)))
+    );
+    return;
+  }
+
+  const isHashed = /\.[a-f0-9]{16}\.(js|css|wasm)$|-[a-f0-9]{16}(_bg)?\.(js|css|wasm)$|\.woff2$/.test(url.pathname);
+  if (isHashed) {
+    event.respondWith(
+      caches.match(req).then((cached) => {
+        if (cached) return cached;
+        return fetch(req).then((res) => {
+          if (res && res.ok) {
+            const clone = res.clone();
+            caches.open(CACHE_NAME).then((c) => c.put(req, clone));
+          }
+          return res;
+        });
+      })
     );
     return;
   }
 
   event.respondWith(
-    caches.match(req).then((cached) => {
-      if (cached) return cached;
-      return fetch(req).then((res) => {
+    fetch(req)
+      .then((res) => {
         if (res && res.ok) {
           const clone = res.clone();
           caches.open(CACHE_NAME).then((c) => c.put(req, clone));
         }
         return res;
-      });
-    })
+      })
+      .catch(() => caches.match(req))
   );
 });

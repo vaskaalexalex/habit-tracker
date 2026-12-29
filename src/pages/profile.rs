@@ -9,7 +9,7 @@ use crate::components::icons::{
 };
 use crate::components::page_header::PageHeader;
 use crate::components::switch_toggle::SwitchToggle;
-use crate::config::{app_path, is_supabase_configured, local_build_id, short_build_id};
+use crate::config::{is_supabase_configured, local_build_id, short_build_id};
 use crate::push::{
     disable_habit_reminders, enable_habit_reminders, fetch_deployed_build_meta, force_app_update,
     get_reminders_enabled, request_server_push_test, show_local_push_preview, BuildMeta,
@@ -193,7 +193,7 @@ pub fn ProfilePage() -> impl IntoView {
         move |_| {
             state.sign_out();
             state.toast_ok("Вы вышли");
-            nav(&app_path("/login"), Default::default());
+            nav("/login", Default::default());
         }
     };
 
@@ -322,6 +322,11 @@ pub fn ProfilePage() -> impl IntoView {
                                     }
                                 }}
                             </p>
+                            {move || deployed.get().filter(|d| !d.id.is_empty() && d.id != local_id).map(|_| view! {
+                                <p class="mt-1 text-xs font-semibold text-emerald-400">
+                                    "Доступно обновление после деплоя"
+                                </p>
+                            })}
                         </div>
                     </div>
                     <div class="flex flex-wrap gap-1.5 pl-12">

@@ -51,12 +51,19 @@ pub async fn force_app_update() -> Result<&'static str, String> {
     if !is_online() {
         return Err("Нужен интернет для обновления".to_string());
     }
-    if let Some(reg) = register_service_worker().await {
-        if let Ok(p) = reg.update() {
-            let _ = JsFuture::from(p).await;
-        }
-    }
     if let Some(win) = web_sys::window() {
+        let sw = win.navigator().service_worker();
+        if let Ok(regs_val) = JsFuture::from(sw.get_registrations()).await {
+            if let Ok(arr) = regs_val.dyn_into::<js_sys::Array>() {
+                for i in 0..arr.length() {
+                    if let Ok(reg) = arr.get(i).dyn_into::<web_sys::ServiceWorkerRegistration>() {
+                        if let Ok(p) = reg.unregister() {
+                            let _ = JsFuture::from(p).await;
+                        }
+                    }
+                }
+            }
+        }
         if let Ok(caches) = win.caches() {
             if let Ok(keys_val) = JsFuture::from(caches.keys()).await {
                 if let Ok(arr) = keys_val.dyn_into::<js_sys::Array>() {
@@ -68,7 +75,8 @@ pub async fn force_app_update() -> Result<&'static str, String> {
                 }
             }
         }
-        let _ = win.location().reload();
+        let target = format!("{}?pwa_reset={}", app_path("/"), js_sys::Date::now() as u64);
+        let _ = win.location().replace(&target);
     }
     Ok("reloading")
 }

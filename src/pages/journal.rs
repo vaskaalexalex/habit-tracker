@@ -5,7 +5,6 @@ use wasm_bindgen_futures::spawn_local;
 
 use crate::components::heatmap::JournalHeatmap;
 use crate::components::page_header::PageHeader;
-use crate::config::app_path;
 use crate::dates::{day_head_kicker, format_ru_day_month, is_iso_date};
 use crate::state::AppState;
 
@@ -93,11 +92,10 @@ pub fn JournalPage() -> impl IntoView {
         let nav = navigate.clone();
         Callback::new(move |iso: String| {
             let today = state.today.get_untracked();
-            let base = app_path("/journal");
             let href = if iso == today {
-                base
+                "/journal".to_string()
             } else {
-                format!("{}?date={}", base, iso)
+                format!("/journal?date={}", iso)
             };
             nav(&href, Default::default());
         })
